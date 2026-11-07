@@ -1,0 +1,213 @@
+-- =========================================================
+-- Albeyro Intelligent System — Estructura de Base de Datos
+-- Base de datos: albeyro
+-- Versión consolidada (incluye control de stock y precios por unidad)
+-- =========================================================
+
+DROP TABLE IF EXISTS movimientos_stock CASCADE;
+DROP TABLE IF EXISTS asistencias CASCADE;
+DROP TABLE IF EXISTS entregas CASCADE;
+DROP TABLE IF EXISTS ubicaciones_vendedor CASCADE;
+DROP TABLE IF EXISTS visitas CASCADE;
+DROP TABLE IF EXISTS detalle_pedidos CASCADE;
+DROP TABLE IF EXISTS pedidos CASCADE;
+DROP TABLE IF EXISTS asignaciones_clientes CASCADE;
+DROP TABLE IF EXISTS producto_precios CASCADE;
+DROP TABLE IF EXISTS productos CASCADE;
+DROP TABLE IF EXISTS clientes CASCADE;
+DROP TABLE IF EXISTS usuarios CASCADE;
+
+-- ---------------------------------------------------------
+-- 1. USUARIOS
+-- ---------------------------------------------------------
+CREATE TABLE usuarios (
+    id              SERIAL PRIMARY KEY,
+    nombre          VARCHAR(100) NOT NULL,
+    usuario         VARCHAR(50)  NOT NULL UNIQUE,
+    password_hash   VARCHAR(255) NOT NULL,
+    rol             VARCHAR(20)  NOT NULL
+                     CHECK (rol IN ('GERENTE', 'ADMIN', 'VENDEDOR', 'REPARTIDOR')),
+    activo          BOOLEAN      NOT NULL DEFAULT TRUE,
+    creado_en       TIMESTAMPTZ  NOT NULL DEFAULT NOW()
+);
+
+-- ---------------------------------------------------------
+-- 2. CLIENTES
+-- ---------------------------------------------------------
+CREATE TABLE clientes (
+    id              SERIAL PRIMARY KEY,
+    nombre_negocio  VARCHAR(150) NOT NULL,
+    representante   VARCHAR(100),
+    telefono        VARCHAR(20),
+    direccion       VARCHAR(255),
+    latitud         DOUBLE PRECISION,
+    longitud        DOUBLE PRECISION,
+    foto_url        VARCHAR(255),
+    activo          BOOLEAN      NOT NULL DEFAULT TRUE,
+    creado_en       TIMESTAMPTZ  NOT NULL DEFAULT NOW()
+);
+
+-- ---------------------------------------------------------
+-- 3. ASIGNACIONES_CLIENTES (vendedor + día de visita)
+-- ---------------------------------------------------------
+CREATE TABLE asignaciones_clientes (
+    id              SERIAL PRIMARY KEY,
+    cliente_id      INTEGER NOT NULL REFERENCES clientes(id),
+    vendedor_id     INTEGER NOT NULL REFERENCES usuarios(id),
+    dia_visita      VARCHAR(10) NOT NULL
+                     CHECK (dia_visita IN ('LUNES','MARTES','MIERCOLES','JUEVES','VIERNES','SABADO','DOMINGO')),
+    fecha_inicio    DATE        NOT NULL DEFAULT CURRENT_DATE,
+    fecha_fin       DATE,
+    activo          BOOLEAN     NOT NULL DEFAULT TRUE
+);
+
+-- ---------------------------------------------------------
+-- 4. PRODUCTOS
+-- ---------------------------------------------------------
+CREATE TABLE productos (
+    id                  SERIAL PRIMARY KEY,
+    codigo              VARCHAR(20) UNIQUE NOT NULL,
+    nombre              VARCHAR(150) NOT NULL,
+    unidad_venta        VARCHAR(10) NOT NULL DEFAULT 'UND'
+                         CHECK (unidad_venta IN ('CJA','UND','PQT','BLS','GRL')),
+    cantidad_por_caja   NUMERIC(10,2) NOT NULL DEFAULT 1 CHECK (cantidad_por_caja > 0),
+    stock_en_cajas      NUMERIC(10,2) NOT NULL DEFAULT 0 CHECK (stock_en_cajas >= 0),
+    stock_en_unidades   NUMERIC(10,2) NOT NULL DEFAULT 0 CHECK (stock_en_unidades >= 0),
+    activo              BOOLEAN      NOT NULL DEFAULT TRUE,
+    creado_en           TIMESTAMPTZ  NOT NULL DEFAULT NOW()
+);
+
+-- ---------------------------------------------------------
+-- 5. PRODUCTO_PRECIOS (un producto puede tener distintos precios
+--    según se venda por caja, pack o unidad)
+-- ---------------------------------------------------------
+CREATE TABLE producto_precios (
+    id              SERIAL PRIMARY KEY,
+    producto_id     INTEGER NOT NULL REFERENCES productos(id) ON DELETE CASCADE,
+    unidad          VARCHAR(10) NOT NULL CHECK (unidad IN ('CJA','UND','PQT','BLS','GRL')),
+    precio          NUMERIC(10,2) NOT NULL CHECK (precio >= 0),
+    UNIQUE (producto_id, unidad)
+);
+
+-- ---------------------------------------------------------
+-- 6. PEDIDOS
+-- ---------------------------------------------------------
+CREATE TABLE pedidos (
+    id                  SERIAL PRIMARY KEY,
+    cliente_id          INTEGER NOT NULL REFERENCES clientes(id),
+    vendedor_id         INTEGER NOT NULL REFERENCES usuarios(id),
+    estado              VARCHAR(20) NOT NULL DEFAULT 'PENDIENTE'
+                         CHECK (estado IN ('PENDIENTE','CONFIRMADO','EN_REPARTO','ENTREGADO','CANCELADO')),
+    origen              VARCHAR(10) NOT NULL DEFAULT 'MANUAL'
+                         CHECK (origen IN ('MANUAL','OCR')),
+    total               NUMERIC(10,2) NOT NULL DEFAULT 0 CHECK (total >= 0),
+    observaciones       TEXT,
+    fecha_creacion      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    fecha_confirmacion  TIMESTAMPTZ
+);
+
+-- ---------------------------------------------------------
+-- 7. DETALLE_PEDIDOS
+-- ---------------------------------------------------------
+CREATE TABLE detalle_pedidos (
+    id                  SERIAL PRIMARY KEY,
+    pedido_id           INTEGER NOT NULL REFERENCES pedidos(id) ON DELETE CASCADE,
+    producto_id         INTEGER NOT NULL REFERENCES productos(id),
+    unidad              VARCHAR(10) NOT NULL DEFAULT 'UND'
+                         CHECK (unidad IN ('CJA','UND','PQT','BLS','GRL')),
+    cantidad            INTEGER NOT NULL CHECK (cantidad > 0),
+    precio_unitario     NUMERIC(10,2) NOT NULL CHECK (precio_unitario >= 0),
+    subtotal            NUMERIC(10,2) NOT NULL CHECK (subtotal >= 0)
+);
+
+-- ---------------------------------------------------------
+-- 8. VISITAS
+-- ---------------------------------------------------------
+CREATE TABLE visitas (
+    id                  SERIAL PRIMARY KEY,
+    cliente_id          INTEGER NOT NULL REFERENCES clientes(id),
+    vendedor_id         INTEGER NOT NULL REFERENCES usuarios(id),
+    fecha               DATE NOT NULL DEFAULT CURRENT_DATE,
+    hora_inicio         TIME,
+    hora_fin            TIME,
+    latitud             DOUBLE PRECISION,
+    longitud            DOUBLE PRECISION,
+    distancia_metros    NUMERIC(10,2),
+    estado              VARCHAR(15) CHECK (estado IN ('VALIDADA','NO_VALIDADA')),
+    observaciones       TEXT,
+    foto_url            VARCHAR(255)
+);
+
+-- ---------------------------------------------------------
+-- 9. UBICACIONES_VENDEDOR
+-- ---------------------------------------------------------
+CREATE TABLE ubicaciones_vendedor (
+    id              SERIAL PRIMARY KEY,
+    vendedor_id     INTEGER NOT NULL REFERENCES usuarios(id),
+    latitud         DOUBLE PRECISION NOT NULL,
+    longitud        DOUBLE PRECISION NOT NULL,
+    registrado_en   TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- ---------------------------------------------------------
+-- 10. ENTREGAS
+-- ---------------------------------------------------------
+CREATE TABLE entregas (
+    id                  SERIAL PRIMARY KEY,
+    pedido_id           INTEGER NOT NULL REFERENCES pedidos(id),
+    repartidor_id       INTEGER NOT NULL REFERENCES usuarios(id),
+    estado              VARCHAR(15) NOT NULL DEFAULT 'PENDIENTE'
+                         CHECK (estado IN ('PENDIENTE','ENTREGADO','NO_ENTREGADO','REPROGRAMADO')),
+    motivo_no_entrega   VARCHAR(255),
+    fecha_hora_entrega  TIMESTAMPTZ,
+    latitud             DOUBLE PRECISION,
+    longitud            DOUBLE PRECISION,
+    foto_url            VARCHAR(255)
+);
+
+-- ---------------------------------------------------------
+-- 11. ASISTENCIAS
+-- ---------------------------------------------------------
+CREATE TABLE asistencias (
+    id              SERIAL PRIMARY KEY,
+    usuario_id      INTEGER NOT NULL REFERENCES usuarios(id),
+    tipo            VARCHAR(10) NOT NULL CHECK (tipo IN ('ENTRADA','SALIDA')),
+    fecha           DATE NOT NULL DEFAULT CURRENT_DATE,
+    hora            TIME NOT NULL DEFAULT CURRENT_TIME,
+    metodo          VARCHAR(10) CHECK (metodo IN ('FACIAL','HUELLA','MANUAL'))
+);
+
+-- ---------------------------------------------------------
+-- 12. MOVIMIENTOS_STOCK (kardex de inventario)
+-- ---------------------------------------------------------
+CREATE TABLE movimientos_stock (
+    id                          SERIAL PRIMARY KEY,
+    producto_id                 INTEGER NOT NULL REFERENCES productos(id),
+    pedido_id                   INTEGER REFERENCES pedidos(id),
+    tipo                        VARCHAR(10) NOT NULL CHECK (tipo IN ('INGRESO','SALIDA','AJUSTE')),
+    cantidad                    NUMERIC(10,2) NOT NULL,
+    unidad                      VARCHAR(10) NOT NULL CHECK (unidad IN ('CJA','UND')),
+    stock_cajas_resultante      NUMERIC(10,2) NOT NULL,
+    stock_unidades_resultante   NUMERIC(10,2) NOT NULL,
+    usuario_id                  INTEGER REFERENCES usuarios(id),
+    observaciones               TEXT,
+    registrado_en               TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- ---------------------------------------------------------
+-- ÍNDICES
+-- ---------------------------------------------------------
+CREATE INDEX idx_asignaciones_vendedor   ON asignaciones_clientes(vendedor_id);
+CREATE INDEX idx_asignaciones_cliente    ON asignaciones_clientes(cliente_id);
+CREATE INDEX idx_asignaciones_dia        ON asignaciones_clientes(dia_visita);
+CREATE INDEX idx_producto_precios_prod   ON producto_precios(producto_id);
+CREATE INDEX idx_pedidos_cliente         ON pedidos(cliente_id);
+CREATE INDEX idx_pedidos_vendedor        ON pedidos(vendedor_id);
+CREATE INDEX idx_visitas_vendedor        ON visitas(vendedor_id);
+CREATE INDEX idx_visitas_fecha           ON visitas(fecha);
+CREATE INDEX idx_ubicaciones_vendedor    ON ubicaciones_vendedor(vendedor_id);
+CREATE INDEX idx_entregas_repartidor     ON entregas(repartidor_id);
+CREATE INDEX idx_entregas_pedido         ON entregas(pedido_id);
+CREATE INDEX idx_asistencias_usuario     ON asistencias(usuario_id);
+CREATE INDEX idx_movimientos_producto    ON movimientos_stock(producto_id);
+CREATE INDEX idx_movimientos_pedido      ON movimientos_stock(pedido_id);

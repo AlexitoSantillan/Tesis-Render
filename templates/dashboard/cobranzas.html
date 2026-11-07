@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block titulo %}Cobranzas | Albeyro{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">{% endblock %}
+{% block contenido %}
+<div class="d-flex justify-content-between align-items-center mb-4">
+  <div><p class="seccion-sobretitulo mb-1">Finanzas</p><h1 class="h3 mb-0">Cobranzas</h1></div>
+</div>
+<div id="cobranzas-error" class="alert alert-danger d-none" role="alert"></div>
+<div id="cobranzas-vendedores-aviso" class="alert alert-warning py-2 d-none" role="status"></div>
+<div class="row g-3 mb-4">
+  <div class="col-sm-6 col-xl"><article class="tarjeta-resumen"><span class="tarjeta-resumen-etiqueta">Total pendiente</span><strong id="cobranza-resumen-pendiente" class="tarjeta-resumen-valor">S/ —</strong></article></div>
+  <div class="col-sm-6 col-xl"><article class="tarjeta-resumen"><span class="tarjeta-resumen-etiqueta">Total vencido</span><strong id="cobranza-resumen-vencido" class="tarjeta-resumen-valor text-danger">S/ —</strong></article></div>
+  <div class="col-sm-6 col-xl"><article class="tarjeta-resumen"><span class="tarjeta-resumen-etiqueta">Clientes con deuda</span><strong id="cobranza-resumen-clientes" class="tarjeta-resumen-valor">—</strong></article></div>
+  <div class="col-sm-6 col-xl"><article class="tarjeta-resumen"><span class="tarjeta-resumen-etiqueta">Cuentas vencidas</span><strong id="cobranza-resumen-cuentas" class="tarjeta-resumen-valor">—</strong></article></div>
+  <div class="col-sm-6 col-xl"><article class="tarjeta-resumen"><span class="tarjeta-resumen-etiqueta">Cobrado este mes</span><strong id="cobranza-resumen-cobrado" class="tarjeta-resumen-valor">S/ —</strong></article></div>
+</div>
+<div class="card border-0 shadow-sm">
+  <div class="card-body p-3 p-lg-4">
+    <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+      <button id="cobranza-tab-deudas" class="btn btn-tab-cobranza active" type="button">Deudas</button>
+      <button id="cobranza-tab-verificar" class="btn btn-tab-cobranza" type="button">Por verificar <span id="cobranza-contador-verificar" class="badge rounded-pill text-bg-warning">0</span></button>
+    </div>
+    <div class="row g-3 align-items-end mb-3">
+      <div class="col-md-3"><label for="cobranza-vendedor" class="form-label">Vendedor</label><select id="cobranza-vendedor" class="form-select"><option value="">Todos</option></select></div>
+      <div class="col-md-3"><label for="cobranza-buscar" class="form-label">Buscar cliente</label><input id="cobranza-buscar" class="form-control" type="search" placeholder="Nombre del negocio"></div>
+      <div class="col-md-2"><label for="cobranza-estado" class="form-label">Estado</label><select id="cobranza-estado" class="form-select"><option value="PENDIENTE">Pendiente</option><option value="PAGADA">Pagada</option><option value="TODAS">Todas</option></select></div>
+      <div class="col-md-2"><label class="form-label d-block">&nbsp;</label><div class="form-check"><input id="cobranza-vencidas" class="form-check-input" type="checkbox"><label class="form-check-label" for="cobranza-vencidas">Solo vencidas</label></div></div>
+      <div class="col-md-2"><button id="cobranza-limpiar" class="btn btn-outline-secondary w-100" type="button">Limpiar</button></div>
+    </div>
+    <div id="cobranza-filtros-verificar" class="row g-3 align-items-end mb-3 d-none">
+      <div class="col-md-3"><label for="cobranza-verificar-estado" class="form-label">Estado de verificación</label><select id="cobranza-verificar-estado" class="form-select"><option>PENDIENTE</option><option>OBSERVADO</option><option>VERIFICADO</option></select></div>
+      <div class="col-md-2"><label for="cobranza-metodo" class="form-label">Método</label><select id="cobranza-metodo" class="form-select"><option value="">Todos</option><option>YAPE</option><option>PLIN</option><option>TRANSFERENCIA</option><option>OTRO</option></select></div>
+      <div class="col-md-2"><label for="cobranza-desde" class="form-label">Desde</label><input id="cobranza-desde" class="form-control" type="date"></div>
+      <div class="col-md-2"><label for="cobranza-hasta" class="form-label">Hasta</label><input id="cobranza-hasta" class="form-control" type="date"></div>
+    </div>
+    <div id="cobranza-cargando" class="text-muted py-3">Cargando...</div>
+    <div id="cobranza-vacio" class="alert alert-light border d-none">No hay registros para los filtros seleccionados.</div>
+    <div class="table-responsive">
+      <table id="tabla-cobranza-deudas" class="table table-hover align-middle"><thead><tr><th>Cliente</th><th>Vendedor</th><th>Pedido</th><th>Emisión</th><th>Vencimiento</th><th>Atraso</th><th>Original</th><th>Adelanto</th><th>Cobrado</th><th>Saldo</th><th>Estado</th></tr></thead><tbody id="cobranza-deudas-cuerpo"></tbody></table>
+      <table id="tabla-cobranza-verificar" class="table table-hover align-middle d-none"><thead><tr><th>Fecha</th><th>Cliente</th><th>Vendedor</th><th>Registró</th><th>Método</th><th>Monto</th><th>Contexto</th><th>Acciones</th></tr></thead><tbody id="cobranza-verificar-cuerpo"></tbody></table>
+    </div>
+    <nav aria-label="Paginación"><ul id="cobranza-paginacion" class="pagination justify-content-end mb-0"></ul></nav>
+  </div>
+</div>
+
+<div class="modal fade" id="modal-detalle-cobranza" tabindex="-1"><div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable"><div class="modal-content"><div class="modal-header"><h2 id="titulo-detalle-cobranza" class="modal-title fs-5">Detalle de deuda</h2><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div><div id="contenido-detalle-cobranza" class="modal-body"></div><div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cerrar</button></div></div></div></div>
+<div class="modal fade" id="modal-comprobante-cobranza" tabindex="-1"><div class="modal-dialog modal-lg modal-dialog-centered"><div class="modal-content"><div class="modal-header"><h2 class="modal-title fs-5">Comprobante</h2><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div><div class="modal-body text-center"><div id="cobranza-comprobante-cargando" class="text-muted py-4">Cargando comprobante...</div><div id="cobranza-comprobante-error" class="alert alert-danger d-none"></div><div id="cobranza-comprobante-marco" class="comprobante-marco d-none"><img id="cobranza-comprobante-imagen" class="img-fluid d-none" alt="Comprobante de pago"><p id="cobranza-comprobante-metadatos" class="small text-muted mt-2 mb-0"></p></div></div></div></div></div>
+<div class="modal fade" id="modal-observar-cobranza" tabindex="-1"><div class="modal-dialog modal-dialog-centered"><div class="modal-content"><div class="modal-header"><h2 class="modal-title fs-5">Observar pago</h2><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div><div class="modal-body"><label for="cobranza-observacion" class="form-label">Observación obligatoria</label><textarea id="cobranza-observacion" class="form-control" rows="3"></textarea><div id="cobranza-observar-error" class="text-danger small mt-2"></div></div><div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button><button id="btn-cobranza-observar" type="button" class="btn btn-primary">Observar</button></div></div></div></div>
+{% endblock %}
+{% block scripts_extra %}<script src="{{ url_for('static', filename='js/cobranzas.js') }}"></script>{% endblock %}

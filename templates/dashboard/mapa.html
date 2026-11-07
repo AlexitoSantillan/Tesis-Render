@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+
+{% block titulo %}Mapa de clientes | Albeyro{% endblock %}
+
+{% block head_extra %}
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+{% endblock %}
+
+{% block contenido %}
+<h1 class="h3 mb-4">Mapa de clientes</h1>
+<div class="d-flex align-items-center justify-content-between gap-3 mb-3">
+    <div class="buscador-clientes">
+        <input id="buscador-cliente" class="form-control" type="search"
+            placeholder="Buscar cliente por nombre..." autocomplete="off">
+        <div id="resultados-busqueda" class="d-none"></div>
+    </div>
+    <span id="contador-clientes" class="text-muted">Clientes activos: 0</span>
+</div>
+<div id="mapa-error" class="alert alert-danger d-none" role="alert"></div>
+<div id="mapa-contenedor" class="placeholder-mapa"></div>
+{% endblock %}
+
+{% block scripts_extra %}
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="{{ url_for('static', filename='js/mapa.js') }}"></script>
+{% endblock %}

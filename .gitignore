@@ -1,0 +1,41 @@
+# Configuración local y secretos
+.env
+.env.*
+!.env.example
+
+# Python / Flask
+__pycache__/
+*.py[cod]
+*$py.class
+venv/
+.venv/
+.pytest_cache/
+.mypy_cache/
+
+# Archivos subidos por usuarios: conservar solo el marcador de carpeta
+uploads/*
+!uploads/
+!uploads/.gitkeep
+
+# Respaldos, bases locales y artefactos sensibles
+*.dump
+respaldo*/
+respaldo_*
+reportes_pdf_muestras/
+*.db
+*.sqlite
+*.sqlite3
+productos.sql
+*.zip
+
+# Logs e IDE
+*.log
+logs/
+.idea/
+.vscode/
+
+# Temporales
+tmp_*
+**/_tmp_*
+scripts/regenerar_hashes_prueba.py
+*.tmp

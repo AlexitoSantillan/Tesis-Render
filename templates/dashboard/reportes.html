@@ -1,0 +1,152 @@
+{% extends "base.html" %}
+{% block titulo %}Reportes | Albeyro{% endblock %}
+{% block contenido %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+  <div><p class="seccion-sobretitulo mb-1">Gestión y análisis</p><h1 class="h3 mb-0">Reportes</h1></div>
+  <div class="text-muted small">Fechas interpretadas en hora de Lima</div>
+</div>
+
+<div id="reportes-error" class="alert alert-danger d-none" role="alert"></div>
+<div id="reportes-aviso" class="alert alert-warning d-none" role="status"></div>
+
+<section class="card border-0 shadow-sm mb-4" aria-labelledby="titulo-filtros-reportes">
+  <div class="card-body">
+    <h2 id="titulo-filtros-reportes" class="h6 mb-3">Filtros</h2>
+    <div class="row g-3 align-items-end">
+      <div class="col-12 col-md-3"><label for="reportes-desde" class="form-label">Desde</label><input id="reportes-desde" class="form-control" type="date"></div>
+      <div class="col-12 col-md-3"><label for="reportes-hasta" class="form-label">Hasta</label><input id="reportes-hasta" class="form-control" type="date"></div>
+      <div class="col-12 col-md-3"><label for="reportes-vendedor" class="form-label">Vendedor</label><select id="reportes-vendedor" class="form-select"><option value="">Todos</option></select></div>
+      <div class="col-12 col-md-3 d-flex flex-wrap gap-2">
+        <button class="btn btn-outline-secondary btn-sm" type="button" data-reportes-atajo="hoy">Hoy</button>
+        <button class="btn btn-outline-secondary btn-sm" type="button" data-reportes-atajo="semana">Esta semana</button>
+        <button class="btn btn-outline-secondary btn-sm" type="button" data-reportes-atajo="mes">Este mes</button>
+        <button id="reportes-limpiar" class="btn btn-outline-secondary btn-sm" type="button">Limpiar</button>
+      </div>
+    </div>
+  </div>
+</section>
+
+<div id="reportes-resumen-ventas" class="row g-3 mb-4" aria-live="polite">
+  <div class="col-6 col-xl"><article class="tarjeta-resumen"><span class="tarjeta-resumen-etiqueta">Venta total</span><strong id="reporte-venta-total" class="tarjeta-resumen-valor">S/ 0.00</strong></article></div>
+  <div class="col-6 col-xl"><article class="tarjeta-resumen"><span class="tarjeta-resumen-etiqueta">Pedidos</span><strong id="reporte-cantidad-pedidos" class="tarjeta-resumen-valor">0</strong></article></div>
+  <div class="col-6 col-xl"><article class="tarjeta-resumen"><span class="tarjeta-resumen-etiqueta">Ticket promedio</span><strong id="reporte-ticket-promedio" class="tarjeta-resumen-valor">S/ 0.00</strong></article></div>
+  <div class="col-6 col-xl"><article class="tarjeta-resumen"><span class="tarjeta-resumen-etiqueta">Contado</span><strong id="reporte-total-contado" class="tarjeta-resumen-valor">S/ 0.00</strong></article></div>
+  <div class="col-6 col-xl"><article class="tarjeta-resumen"><span class="tarjeta-resumen-etiqueta">Crédito</span><strong id="reporte-total-credito" class="tarjeta-resumen-valor">S/ 0.00</strong></article></div>
+</div>
+<div id="reportes-resumen-producto" class="row g-3 mb-4 d-none" aria-live="polite">
+  <div class="col-12 col-md-4"><article class="tarjeta-resumen"><span class="tarjeta-resumen-etiqueta">Total vendido</span><strong id="reporte-producto-total" class="tarjeta-resumen-valor">S/ 0.00</strong></article></div>
+  <div class="col-12 col-md-4"><article class="tarjeta-resumen"><span class="tarjeta-resumen-etiqueta">Productos distintos</span><strong id="reporte-productos-distintos" class="tarjeta-resumen-valor">0</strong></article></div>
+  <div class="col-12 col-md-4"><article class="tarjeta-resumen"><span class="tarjeta-resumen-etiqueta">Más vendido</span><strong id="reporte-producto-top" class="tarjeta-resumen-valor">—</strong></article></div>
+</div>
+<div id="reportes-resumen-stock" class="row g-3 mb-4 d-none" aria-live="polite">
+  <div class="col-6 col-md-3"><article class="tarjeta-resumen"><span class="tarjeta-resumen-etiqueta">Productos</span><strong id="stock-resumen-productos" class="tarjeta-resumen-valor">0</strong></article></div>
+  <div class="col-6 col-md-3"><article class="tarjeta-resumen"><span class="tarjeta-resumen-etiqueta">Agotados</span><strong id="stock-resumen-agotados" class="tarjeta-resumen-valor">0</strong></article></div>
+  <div class="col-6 col-md-3"><article class="tarjeta-resumen"><span class="tarjeta-resumen-etiqueta">Bajo mínimo</span><strong id="stock-resumen-bajo" class="tarjeta-resumen-valor">0</strong></article></div>
+  <div class="col-6 col-md-3"><article class="tarjeta-resumen"><span class="tarjeta-resumen-etiqueta">Pedir ya</span><strong id="stock-resumen-reponer" class="tarjeta-resumen-valor">0</strong></article></div>
+</div>
+<div id="reportes-resumen-cobranza" class="row g-3 mb-4 d-none" aria-live="polite">
+  <div class="col-6 col-md-3"><article class="tarjeta-resumen"><span class="tarjeta-resumen-etiqueta">Deuda total</span><strong id="cobranza-resumen-deuda" class="tarjeta-resumen-valor">S/ 0.00</strong></article></div>
+  <div class="col-6 col-md-3"><article class="tarjeta-resumen"><span class="tarjeta-resumen-etiqueta">Deuda vencida</span><strong id="cobranza-resumen-vencida" class="tarjeta-resumen-valor">S/ 0.00</strong></article></div>
+  <div class="col-6 col-md-3"><article class="tarjeta-resumen"><span class="tarjeta-resumen-etiqueta">Clientes con deuda</span><strong id="cobranza-resumen-clientes" class="tarjeta-resumen-valor">0</strong></article></div>
+  <div class="col-6 col-md-3"><article class="tarjeta-resumen"><span class="tarjeta-resumen-etiqueta">Pagos por verificar</span><strong id="cobranza-resumen-verificar" class="tarjeta-resumen-valor">S/ 0.00</strong></article></div>
+</div>
+<div id="reportes-resumen-entregas" class="row g-3 mb-4 d-none" aria-live="polite">
+  <div class="col-6 col-md-3"><article class="tarjeta-resumen"><span class="tarjeta-resumen-etiqueta">Entregas</span><strong id="entregas-resumen-total" class="tarjeta-resumen-valor">0</strong></article></div>
+  <div class="col-6 col-md-3"><article class="tarjeta-resumen"><span class="tarjeta-resumen-etiqueta">Entregadas</span><strong id="entregas-resumen-entregadas" class="tarjeta-resumen-valor">0</strong></article></div>
+  <div class="col-6 col-md-3"><article class="tarjeta-resumen"><span class="tarjeta-resumen-etiqueta">No entregadas</span><strong id="entregas-resumen-no" class="tarjeta-resumen-valor">0</strong></article></div>
+  <div class="col-6 col-md-3"><article class="tarjeta-resumen"><span class="tarjeta-resumen-etiqueta">Dev. por recibir</span><strong id="entregas-resumen-devoluciones" class="tarjeta-resumen-valor">0</strong></article></div>
+</div>
+
+<section class="card border-0 shadow-sm">
+  <div class="card-body">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+      <div class="btn-group" role="tablist" aria-label="Secciones de reportes">
+        <button id="reporte-tab-ventas" class="btn btn-vino active" type="button" role="tab" aria-selected="true">Ventas</button>
+        <button id="reporte-tab-productos" class="btn btn-outline-secondary" type="button" role="tab" aria-selected="false">Por producto</button>
+        <button id="reporte-tab-vendedores" class="btn btn-outline-secondary" type="button" role="tab" aria-selected="false">Por vendedor</button>
+      </div>
+      <span id="reportes-cargando" class="text-muted d-none" role="status">Cargando reporte...</span>
+    </div>
+
+    <div id="reporte-panel-productos" class="d-none" role="tabpanel">
+      <div class="d-flex justify-content-end gap-2 mb-3 reportes-descargas"><button type="button" class="btn btn-outline-primary btn-sm" data-export-slug="ventas-por-producto" data-export-formato="xlsx">Excel</button><button type="button" class="btn btn-outline-primary btn-sm" data-export-slug="ventas-por-producto" data-export-formato="csv">CSV</button><button type="button" class="btn btn-outline-primary btn-sm" data-export-slug="ventas-por-producto" data-export-formato="pdf">PDF</button></div>
+      <div id="reporte-productos-vacio" class="alert alert-light border d-none">No hay productos vendidos para los filtros seleccionados.</div>
+      <div class="table-responsive"><table class="table table-hover align-middle reportes-tabla"><thead><tr><th>Producto</th><th>Presentación</th><th>Cantidad vendida</th><th>Unidades base</th><th>Total vendido</th><th>Bonificado</th><th>Menor</th><th>Mayor</th></tr></thead><tbody id="reporte-productos-cuerpo"></tbody></table></div>
+      <div class="d-flex justify-content-between align-items-center gap-3 flex-wrap"><span id="reporte-productos-mostrando" class="text-muted small"></span><nav aria-label="Paginación de productos vendidos"><ul id="reporte-productos-paginacion" class="pagination justify-content-end mb-0"></ul></nav></div>
+    </div>
+
+    <div id="reporte-panel-ventas" role="tabpanel">
+      <div class="d-flex justify-content-end gap-2 mb-3 reportes-descargas"><button type="button" class="btn btn-outline-primary btn-sm" data-export-slug="ventas" data-export-formato="xlsx">Excel</button><button type="button" class="btn btn-outline-primary btn-sm" data-export-slug="ventas" data-export-formato="csv">CSV</button><button type="button" class="btn btn-outline-primary btn-sm" data-export-slug="ventas" data-export-formato="pdf">PDF</button></div>
+      <div id="reporte-ventas-vacio" class="alert alert-light border d-none">No hay ventas para los filtros seleccionados.</div>
+      <div class="table-responsive">
+        <table class="table table-hover align-middle reportes-tabla"><thead><tr><th>Pedido</th><th>Fecha</th><th>Cliente</th><th>Vendedor</th><th>Estado</th><th>Condición</th><th>Precio</th><th>Total</th></tr></thead><tbody id="reporte-ventas-cuerpo"></tbody></table>
+      </div>
+      <div class="d-flex justify-content-between align-items-center gap-3 flex-wrap"><span id="reporte-ventas-mostrando" class="text-muted small"></span><nav aria-label="Paginación de ventas"><ul id="reporte-ventas-paginacion" class="pagination justify-content-end mb-0"></ul></nav></div>
+    </div>
+
+    <div id="reporte-panel-vendedores" class="d-none" role="tabpanel">
+      <div class="d-flex justify-content-end gap-2 mb-3 reportes-descargas"><button type="button" class="btn btn-outline-primary btn-sm" data-export-slug="ventas-por-vendedor" data-export-formato="xlsx">Excel</button><button type="button" class="btn btn-outline-primary btn-sm" data-export-slug="ventas-por-vendedor" data-export-formato="csv">CSV</button><button type="button" class="btn btn-outline-primary btn-sm" data-export-slug="ventas-por-vendedor" data-export-formato="pdf">PDF</button></div>
+      <div id="reporte-vendedores-vacio" class="alert alert-light border d-none">No hay vendedores con ventas para los filtros seleccionados.</div>
+      <div class="table-responsive"><table class="table table-hover align-middle reportes-tabla"><thead><tr><th>Vendedor</th><th>Pedidos</th><th>Clientes</th><th>Total vendido</th><th>Promedio</th><th>Contado</th><th>Crédito</th></tr></thead><tbody id="reporte-vendedores-cuerpo"></tbody></table></div>
+    </div>
+
+    <div id="reporte-panel-stock" class="d-none" role="tabpanel">
+      <div class="btn-group mb-3" role="tablist" aria-label="Secciones de stock">
+        <button id="stock-tab-actual" class="btn btn-vino active" type="button" role="tab" aria-selected="true">Stock actual</button>
+        <button id="stock-tab-vencer" class="btn btn-outline-secondary" type="button" role="tab" aria-selected="false">Por vencer</button>
+      </div>
+      <div id="stock-panel-actual">
+        <div class="d-flex justify-content-end gap-2 mb-3 reportes-descargas"><button type="button" class="btn btn-outline-primary btn-sm" data-export-slug="stock" data-export-formato="xlsx">Excel</button><button type="button" class="btn btn-outline-primary btn-sm" data-export-slug="stock" data-export-formato="csv">CSV</button><button type="button" class="btn btn-outline-primary btn-sm" data-export-slug="stock" data-export-formato="pdf">PDF</button></div>
+        <div id="stock-vacio" class="alert alert-light border d-none">No hay productos con estos filtros.</div>
+        <div class="table-responsive"><table class="table table-hover align-middle reportes-tabla"><thead><tr><th>Producto</th><th>Categoría</th><th>Stock comercial</th><th>Mínimo</th><th>Estado</th><th>Ventas 30 días</th><th>Cobertura</th><th>Próximo vencimiento</th></tr></thead><tbody id="stock-cuerpo"></tbody></table></div>
+      </div>
+      <div id="stock-panel-vencer" class="d-none">
+        <div class="d-flex justify-content-end gap-2 mb-3 reportes-descargas"><button type="button" class="btn btn-outline-primary btn-sm" data-export-slug="lotes-por-vencer" data-export-formato="xlsx">Excel</button><button type="button" class="btn btn-outline-primary btn-sm" data-export-slug="lotes-por-vencer" data-export-formato="csv">CSV</button><button type="button" class="btn btn-outline-primary btn-sm" data-export-slug="lotes-por-vencer" data-export-formato="pdf">PDF</button></div>
+        <div class="d-flex align-items-end gap-2 mb-3"><div><label for="lotes-dias" class="form-label">Mostrar próximos días</label><input id="lotes-dias" class="form-control" type="number" min="0" max="365" value="30"></div><button id="lotes-aplicar" class="btn btn-outline-secondary" type="button">Aplicar</button></div>
+        <div id="lotes-vacio" class="alert alert-light border d-none">No hay lotes con stock por vencer.</div>
+        <div class="table-responsive"><table class="table table-hover align-middle reportes-tabla"><thead><tr><th>Producto</th><th>Lote</th><th>Vencimiento</th><th>Días</th><th>Cantidad</th><th>Estado</th></tr></thead><tbody id="lotes-cuerpo"></tbody></table></div>
+      </div>
+    </div>
+
+    <div id="reporte-panel-cobranza" class="d-none" role="tabpanel">
+      <div class="btn-group mb-3" role="tablist" aria-label="Secciones de cobranza">
+        <button id="cobranza-tab-deudas" class="btn btn-vino active" type="button" role="tab" aria-selected="true">Deudas</button>
+        <button id="cobranza-tab-cobros" class="btn btn-outline-secondary" type="button" role="tab" aria-selected="false">Cobros</button>
+      </div>
+      <div id="cobranza-panel-deudas">
+        <div class="d-flex justify-content-end gap-2 mb-3 reportes-descargas"><button type="button" class="btn btn-outline-primary btn-sm" data-export-slug="cobranza/deudas" data-export-formato="xlsx">Excel</button><button type="button" class="btn btn-outline-primary btn-sm" data-export-slug="cobranza/deudas" data-export-formato="csv">CSV</button><button type="button" class="btn btn-outline-primary btn-sm" data-export-slug="cobranza/deudas" data-export-formato="pdf">PDF</button></div>
+        <div id="cobranza-deudas-vacio" class="alert alert-light border d-none">No hay clientes con deuda pendiente.</div>
+        <div class="table-responsive"><table class="table table-hover align-middle reportes-tabla"><thead><tr><th>Cliente</th><th>Vendedor</th><th>Estado</th><th>Deuda total</th><th>Vencida</th><th>Máx. atraso</th><th>Última cobranza</th><th>Por verificar</th></tr></thead><tbody id="cobranza-deudas-cuerpo"></tbody></table></div>
+        <div class="d-flex justify-content-between align-items-center gap-3 flex-wrap"><span id="cobranza-deudas-mostrando" class="text-muted small"></span><nav aria-label="Paginación de deudas"><ul id="cobranza-deudas-paginacion" class="pagination justify-content-end mb-0"></ul></nav></div>
+      </div>
+      <div id="cobranza-panel-cobros" class="d-none">
+        <div class="d-flex justify-content-end gap-2 mb-3 reportes-descargas"><button type="button" class="btn btn-outline-primary btn-sm" data-export-slug="cobranza/cobros" data-export-formato="xlsx">Excel</button><button type="button" class="btn btn-outline-primary btn-sm" data-export-slug="cobranza/cobros" data-export-formato="csv">CSV</button><button type="button" class="btn btn-outline-primary btn-sm" data-export-slug="cobranza/cobros" data-export-formato="pdf">PDF</button></div>
+        <div id="cobranza-cobros-vacio" class="alert alert-light border d-none">No hay cobros para los filtros seleccionados.</div>
+        <div class="table-responsive"><table class="table table-hover align-middle reportes-tabla"><thead><tr><th>Fecha</th><th>Cliente</th><th>Vendedor</th><th>Pedido</th><th>Monto</th><th>Método</th><th>Contexto</th><th>Verificación</th></tr></thead><tbody id="cobranza-cobros-cuerpo"></tbody></table></div>
+        <div class="d-flex justify-content-between align-items-center gap-3 flex-wrap"><span id="cobranza-cobros-mostrando" class="text-muted small"></span><nav aria-label="Paginación de cobros"><ul id="cobranza-cobros-paginacion" class="pagination justify-content-end mb-0"></ul></nav></div>
+      </div>
+    </div>
+
+    <div id="reporte-panel-entregas" class="d-none" role="tabpanel">
+      <div class="btn-group mb-3" role="tablist" aria-label="Secciones de entregas">
+        <button id="entregas-tab-repartidor" class="btn btn-vino active" type="button" role="tab" aria-selected="true">Por repartidor</button>
+        <button id="entregas-tab-detalle" class="btn btn-outline-secondary" type="button" role="tab" aria-selected="false">Detalle</button>
+      </div>
+      <div id="entregas-panel-repartidor">
+        <div class="d-flex justify-content-end gap-2 mb-3 reportes-descargas"><button type="button" class="btn btn-outline-primary btn-sm" data-export-slug="entregas/por-repartidor" data-export-formato="xlsx">Excel</button><button type="button" class="btn btn-outline-primary btn-sm" data-export-slug="entregas/por-repartidor" data-export-formato="csv">CSV</button><button type="button" class="btn btn-outline-primary btn-sm" data-export-slug="entregas/por-repartidor" data-export-formato="pdf">PDF</button></div>
+        <div id="entregas-repartidor-vacio" class="alert alert-light border d-none">No hay entregas para los filtros seleccionados.</div>
+        <div class="table-responsive"><table class="table table-hover align-middle reportes-tabla"><thead><tr><th>Repartidor</th><th>Asignadas</th><th>Entregadas</th><th>No entregadas</th><th>Pendientes</th><th>Tasa sobre entregas resueltas</th><th>Total entregado</th><th>Contado</th><th>Crédito generado</th></tr></thead><tbody id="entregas-repartidor-cuerpo"></tbody></table></div>
+      </div>
+      <div id="entregas-panel-detalle" class="d-none">
+        <div class="d-flex justify-content-end gap-2 mb-3 reportes-descargas"><button type="button" class="btn btn-outline-primary btn-sm" data-export-slug="entregas" data-export-formato="xlsx">Excel</button><button type="button" class="btn btn-outline-primary btn-sm" data-export-slug="entregas" data-export-formato="csv">CSV</button><button type="button" class="btn btn-outline-primary btn-sm" data-export-slug="entregas" data-export-formato="pdf">PDF</button></div>
+        <div id="entregas-detalle-vacio" class="alert alert-light border d-none">No hay entregas para los filtros seleccionados.</div>
+        <div class="table-responsive"><table class="table table-hover align-middle reportes-tabla"><thead><tr><th>Fecha</th><th>Pedido</th><th>Cliente</th><th>Vendedor</th><th>Repartidor</th><th>Estado</th><th>Total pedido</th><th>Total entregado</th><th>Rechazo</th><th>Devolución</th></tr></thead><tbody id="entregas-detalle-cuerpo"></tbody></table></div>
+        <div class="d-flex justify-content-between align-items-center gap-3 flex-wrap"><span id="entregas-detalle-mostrando" class="text-muted small"></span><nav aria-label="Paginación de entregas"><ul id="entregas-detalle-paginacion" class="pagination justify-content-end mb-0"></ul></nav></div>
+      </div>
+    </div>
+
+    <div id="reporte-proximamente" class="d-none mt-3"><div class="alert alert-info mb-0">Esta sección estará disponible próximamente.</div></div>
+  </div>
+</section>
+{% endblock %}
+{% block scripts_extra %}<script src="{{ url_for('static', filename='js/reportes.js') }}?v=2026110607"></script>{% endblock %}

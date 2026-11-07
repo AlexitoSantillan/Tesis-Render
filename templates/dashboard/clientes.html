@@ -1,0 +1,119 @@
+{% extends "base.html" %}
+
+{% block titulo %}Clientes | Albeyro{% endblock %}
+
+{% block head_extra %}
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard.css') }}?v=2026110402">
+{% endblock %}
+
+{% block contenido %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+    <div>
+        <p class="seccion-sobretitulo mb-1">Gestión comercial</p>
+        <h1 class="h3 mb-0">Clientes</h1>
+    </div>
+</div>
+
+<div id="clientes-error" class="alert alert-danger d-none" role="alert" aria-live="assertive"><span id="clientes-error-text"></span><button id="clientes-reintentar" class="btn btn-sm btn-outline-danger ms-2" type="button">Reintentar</button></div>
+<div id="clientes-exito" class="alert alert-success d-none" role="status" aria-live="polite"></div>
+
+<section aria-label="Resumen de clientes" class="mb-4">
+    <div class="row g-3">
+        <div class="col-6 col-xl-3"><article class="tarjeta-resumen h-100"><span class="tarjeta-resumen-etiqueta">Total de clientes</span><strong id="clientes-resumen-total" class="tarjeta-resumen-valor">—</strong></article></div>
+        <div class="col-6 col-xl-3"><article class="tarjeta-resumen h-100"><span class="tarjeta-resumen-etiqueta">Activos</span><strong id="clientes-resumen-activos" class="tarjeta-resumen-valor">—</strong></article></div>
+        <div class="col-6 col-xl-3"><article class="tarjeta-resumen h-100"><span class="tarjeta-resumen-etiqueta">Desactivados</span><strong id="clientes-resumen-desactivados" class="tarjeta-resumen-valor">—</strong></article></div>
+        <div class="col-6 col-xl-3"><article class="tarjeta-resumen h-100"><span class="tarjeta-resumen-etiqueta">Sin vendedor asignado</span><strong id="clientes-resumen-sin-asignar" class="tarjeta-resumen-valor">—</strong></article></div>
+    </div>
+</section>
+
+<section class="clientes-dias-resumen mb-4" aria-label="Clientes por día">
+    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2"><h2 class="h6 mb-0">Clientes por día</h2><span class="text-muted small">Selecciona un día para filtrar la lista</span></div>
+    <div id="clientes-dias-botones" class="clientes-dias-botones"></div>
+</section>
+
+<section class="clientes-dias-resumen clientes-documentos-resumen mb-4" aria-label="Clientes por documento">
+    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2"><h2 class="h6 mb-0">Por documento</h2><span class="text-muted small">Selecciona un tipo para filtrar la lista</span></div>
+    <div id="clientes-documentos-botones" class="clientes-dias-botones"></div>
+</section>
+
+<div class="d-flex align-items-center gap-2 mb-3" role="tablist" aria-label="Vistas de clientes">
+    <button id="tab-clientes-general" class="btn btn-tab-clientes active" type="button" role="tab" aria-selected="true" aria-controls="panel-clientes-general" data-vista-clientes="general"><i class="bi bi-list-ul me-1" aria-hidden="true"></i>Lista general</button>
+    <button id="tab-clientes-vendedor" class="btn btn-tab-clientes" type="button" role="tab" aria-selected="false" aria-controls="panel-clientes-vendedor" data-vista-clientes="vendedor"><i class="bi bi-people me-1" aria-hidden="true"></i>Por vendedor</button>
+</div>
+
+<section id="panel-clientes-general" role="tabpanel" aria-labelledby="tab-clientes-general">
+    <div class="card border-0 shadow-sm mb-3"><div class="card-body"><div class="row g-3 align-items-end">
+        <div class="col-sm-6 col-lg-2"><label for="filtro-estado-clientes" class="form-label">Estado</label><select id="filtro-estado-clientes" class="form-select"><option value="activos" selected>Activos</option><option value="inactivos">Desactivados</option><option value="todos">Todos</option></select></div>
+        <div class="col-sm-6 col-lg-2"><label for="filtro-vendedor-clientes" class="form-label">Vendedor</label><select id="filtro-vendedor-clientes" class="form-select"><option value="">Todos los vendedores</option></select></div>
+        <div class="col-sm-6 col-lg-2"><label for="filtro-dia-clientes" class="form-label">Día de visita</label><select id="filtro-dia-clientes" class="form-select"><option value="">Todos los días</option><option value="LUNES">Lunes</option><option value="MARTES">Martes</option><option value="MIERCOLES">Miércoles</option><option value="JUEVES">Jueves</option><option value="VIERNES">Viernes</option><option value="SABADO">Sábado</option><option value="DOMINGO">Domingo</option></select></div>
+        <div class="col-sm-6 col-lg-2"><label for="filtro-documento-clientes" class="form-label">Documento</label><select id="filtro-documento-clientes" class="form-select"><option value="">Todos</option><option value="ruc">Con RUC</option><option value="dni">Con DNI</option><option value="sin_documento">Sin documento</option></select></div>
+        <div class="col-sm-6 col-lg-2"><label for="buscador-tabla-clientes" class="form-label">Buscar</label><input id="buscador-tabla-clientes" class="form-control" type="search" placeholder="Negocio, representante, teléfono o documento" autocomplete="off" maxlength="100"></div>
+        <div class="col-sm-6 col-lg-2"><button id="btn-limpiar-filtros-clientes" class="btn btn-outline-secondary w-100" type="button"><i class="bi bi-eraser me-1" aria-hidden="true"></i>Limpiar filtros</button></div>
+    </div></div></div>
+    <div id="clientes-cargando" class="text-muted py-4 text-center d-none" role="status"><span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>Cargando clientes...</div>
+    <div id="clientes-vacio" class="alert alert-light border d-none" role="status">No hay clientes con estos filtros.</div>
+    <div class="table-responsive clientes-tabla-contenedor"><table class="table table-hover align-middle clientes-tabla"><thead><tr><th scope="col">Negocio</th><th scope="col">Documento</th><th scope="col">Representante</th><th scope="col">Teléfono</th><th scope="col">Dirección</th><th scope="col">Vendedor</th><th scope="col">Día</th><th scope="col">Estado</th><th scope="col">Registrado</th><th scope="col">Acciones</th></tr></thead><tbody id="cuerpo-tabla-clientes"></tbody></table></div>
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-3"><span id="clientes-paginacion-info" class="text-muted small"></span><nav aria-label="Paginación de clientes"><ul id="clientes-paginacion" class="pagination pagination-sm mb-0"></ul></nav></div>
+</section>
+
+<section id="panel-clientes-vendedor" class="d-none" role="tabpanel" aria-labelledby="tab-clientes-vendedor">
+    <div id="clientes-vendedor-cargando" class="text-muted py-4 text-center d-none" role="status"><span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>Cargando resumen por vendedor...</div>
+    <div id="clientes-vendedor-vacio" class="alert alert-light border d-none" role="status">No hay vendedores para mostrar.</div>
+    <div id="clientes-por-vendedor-contenedor" class="row g-3"></div>
+</section>
+
+<div class="modal fade" id="modal-detalle-cliente" tabindex="-1" aria-labelledby="detalle-cliente-titulo" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-centered">
+        <div class="modal-content modal-detalle-cliente-contenido">
+            <div class="modal-header">
+                <div>
+                    <h2 id="detalle-cliente-titulo" class="modal-title fs-5">Detalle del cliente</h2>
+                    <p id="detalle-cliente-ruta" class="text-muted small mb-0"></p>
+                </div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar detalle"></button>
+            </div>
+            <div class="modal-body">
+                <div id="detalle-cliente-cargando" class="text-center text-muted py-4"><span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>Cargando detalle...</div>
+                <div id="detalle-cliente-error" class="alert alert-danger d-none" role="alert"><span id="detalle-cliente-error-text"></span><button id="detalle-cliente-reintentar" class="btn btn-sm btn-outline-danger ms-2" type="button">Reintentar</button></div>
+                <div id="detalle-cliente-contenido" class="d-none">
+                    <div class="row g-3 mb-4">
+                        <div class="col-md-4"><div id="detalle-cliente-foto" class="detalle-cliente-foto" role="img" aria-label="Foto no disponible">Foto no disponible</div></div>
+                        <div class="col-md-8"><div class="d-flex flex-wrap align-items-center gap-2 mb-3"><span id="detalle-cliente-estado" class="badge"></span><span id="detalle-cliente-asignacion-dia" class="badge cliente-dia-badge"></span></div><div class="row g-3"><div class="col-sm-6"><span class="detalle-etiqueta">Representante</span><strong id="detalle-cliente-representante">—</strong></div><div class="col-sm-6"><span class="detalle-etiqueta">Teléfono</span><strong id="detalle-cliente-telefono">—</strong></div><div class="col-12"><span class="detalle-etiqueta">Dirección</span><strong id="detalle-cliente-direccion">—</strong></div><div class="col-sm-6"><span class="detalle-etiqueta">Vendedor actual</span><strong id="detalle-cliente-vendedor">Sin vendedor asignado</strong></div><div class="col-sm-6"><span class="detalle-etiqueta">Asignado desde</span><strong id="detalle-cliente-desde">—</strong></div><div class="col-sm-6"><span class="detalle-etiqueta">Registrado</span><strong id="detalle-cliente-registrado">—</strong></div><div class="col-sm-6"><span class="detalle-etiqueta">Última visita</span><strong id="detalle-cliente-ultima-visita">—</strong></div></div></div>
+                    </div>
+                    <section class="detalle-documento-cliente mb-4" aria-labelledby="detalle-documento-titulo">
+                        <h3 id="detalle-documento-titulo" class="h6">Documento y datos fiscales</h3>
+                        <div id="detalle-documento-sin" class="text-muted d-none">Sin documento registrado.</div>
+                        <div id="detalle-documento-datos" class="row g-3 d-none">
+                            <div class="col-sm-6 col-lg-3"><span class="detalle-etiqueta">Tipo</span><strong id="detalle-documento-tipo">—</strong></div>
+                            <div class="col-sm-6 col-lg-3"><span class="detalle-etiqueta">Número</span><strong id="detalle-documento-numero">—</strong></div>
+                            <div class="col-sm-6 col-lg-3"><span class="detalle-etiqueta">Razón social</span><strong id="detalle-documento-razon">—</strong></div>
+                            <div class="col-sm-6 col-lg-3"><span class="detalle-etiqueta">Dirección fiscal</span><strong id="detalle-documento-direccion">—</strong></div>
+                            <div class="col-sm-6 col-lg-3"><span class="detalle-etiqueta">Estado SUNAT</span><strong id="detalle-documento-estado">—</strong></div>
+                            <div class="col-sm-6 col-lg-3"><span class="detalle-etiqueta">Condición SUNAT</span><strong id="detalle-documento-condicion">—</strong></div>
+                            <div class="col-12"><span id="detalle-documento-verificacion" class="badge"></span></div>
+                        </div>
+                    </section>
+                    <div class="row g-3 mb-4"><div class="col-6 col-lg-3"><div class="detalle-resumen-card"><span>Pedidos</span><strong id="detalle-resumen-pedidos">0</strong></div></div><div class="col-6 col-lg-3"><div class="detalle-resumen-card"><span>Ventas</span><strong id="detalle-resumen-ventas">S/ 0.00</strong></div></div><div class="col-6 col-lg-3"><div class="detalle-resumen-card"><span>Último pedido</span><strong id="detalle-resumen-ultimo-pedido">—</strong></div></div><div class="col-6 col-lg-3"><div class="detalle-resumen-card deuda"><span>Deuda pendiente</span><strong id="detalle-resumen-deuda">S/ 0.00</strong></div></div></div>
+                    <details class="mb-4"><summary class="fw-semibold">Historial de asignaciones</summary><div id="detalle-historial-asignaciones" class="table-responsive mt-3"></div></details>
+                    <section class="mb-4"><h3 class="h6">Últimos pedidos</h3><div class="table-responsive"><table class="table table-sm align-middle"><thead><tr><th>Pedido</th><th>Fecha</th><th>Estado</th><th>Condición</th><th>Vendedor</th><th>Total</th></tr></thead><tbody id="detalle-ultimos-pedidos"></tbody></table></div><p id="detalle-pedidos-vacio" class="text-muted small d-none">Este cliente aún no tiene pedidos.</p></section>
+                    <section><div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2"><h3 class="h6 mb-0">Ubicación</h3><a id="detalle-cliente-google-maps" class="btn btn-sm btn-outline-primary d-none" href="#" target="_blank" rel="noopener noreferrer">Abrir en Google Maps</a></div><div id="detalle-cliente-sin-coordenadas" class="alert alert-warning d-none" role="alert">Sin ubicación registrada</div><div id="mapa-detalle-cliente" class="mapa-detalle-cliente" aria-label="Mapa del cliente"></div></section>
+                </div>
+            </div>
+            <div class="modal-footer"><button id="btn-detalle-cliente-editar" type="button" class="btn btn-outline-primary"><i class="bi bi-pencil me-1" aria-hidden="true"></i>Editar</button><button id="btn-detalle-cliente-estado" type="button" class="btn btn-outline-danger"></button><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cerrar</button></div>
+        </div>
+    </div>
+</div>
+
+<div class="modal fade" id="modal-editar-cliente" tabindex="-1" aria-labelledby="titulo-modal-editar-cliente" aria-hidden="true"><div class="modal-dialog modal-lg"><div class="modal-content"><form id="form-editar-cliente"><div class="modal-header"><h2 id="titulo-modal-editar-cliente" class="modal-title fs-5">Editar cliente</h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button></div><div class="modal-body"><input id="editar-cliente-id" type="hidden"><div class="row g-3"><div class="col-md-6"><label for="editar-nombre-negocio" class="form-label">Negocio</label><input id="editar-nombre-negocio" class="form-control" type="text" required></div><div class="col-md-6"><label for="editar-representante" class="form-label">Representante</label><input id="editar-representante" class="form-control" type="text"></div><div class="col-md-6"><label for="editar-telefono" class="form-label">Teléfono</label><input id="editar-telefono" class="form-control" type="text"></div><div class="col-md-6"><label for="editar-direccion" class="form-label">Dirección</label><input id="editar-direccion" class="form-control" type="text"></div><div class="col-12"><label for="editar-ruta" class="form-label">Ruta</label><input id="editar-ruta" class="form-control" type="text"></div><div class="col-12"><hr class="my-1"><h3 class="h6 mt-2">Documento y datos fiscales</h3></div><div class="col-md-4"><label for="editar-tipo-documento" class="form-label">Tipo de documento</label><select id="editar-tipo-documento" class="form-select"><option value="SIN_DOCUMENTO">Sin documento</option><option value="DNI">DNI</option><option value="RUC">RUC</option></select></div><div id="editar-documento-campos" class="row g-3 col-md-8"><div class="col-md-6"><label for="editar-numero-documento" class="form-label">Número</label><input id="editar-numero-documento" class="form-control" type="text" inputmode="numeric"><div id="editar-numero-documento-error" class="invalid-feedback"></div></div><div id="editar-razon-social-contenedor" class="col-md-6"><label for="editar-razon-social" class="form-label">Razón social</label><input id="editar-razon-social" class="form-control" type="text" maxlength="200"><div id="editar-razon-social-error" class="invalid-feedback"></div></div><div id="editar-direccion-fiscal-contenedor" class="col-12"><label for="editar-direccion-fiscal" class="form-label">Dirección fiscal</label><input id="editar-direccion-fiscal" class="form-control" type="text" maxlength="250"></div></div><div id="editar-documento-error" class="text-danger small d-none" role="alert"></div></div><p class="form-text mb-0 mt-3">El día de visita y la ubicación GPS no se editan desde aquí.</p></div><div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button><button type="submit" class="btn btn-vino">Guardar cambios</button></div></form></div></div></div>
+
+<div class="modal fade" id="modal-confirmar-estado" tabindex="-1" aria-labelledby="titulo-modal-confirmar-estado" aria-hidden="true"><div class="modal-dialog"><div class="modal-content"><div class="modal-header"><h2 id="titulo-modal-confirmar-estado" class="modal-title fs-5">Confirmar acción</h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button></div><div class="modal-body"><p id="texto-confirmar-estado" class="mb-0"></p></div><div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button><button id="btn-confirmar-estado" type="button" class="btn btn-vino">Confirmar</button></div></div></div></div>
+
+<div class="modal fade" id="modal-confirmar-documento-duplicado" tabindex="-1" aria-labelledby="titulo-modal-confirmar-documento-duplicado" aria-hidden="true"><div class="modal-dialog"><div class="modal-content"><div class="modal-header"><h2 id="titulo-modal-confirmar-documento-duplicado" class="modal-title fs-5">Documento duplicado</h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button></div><div class="modal-body"><p id="texto-confirmar-documento-duplicado" class="mb-0"></p></div><div class="modal-footer"><button id="btn-cancelar-documento-duplicado" type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button><button id="btn-confirmar-documento-duplicado" type="button" class="btn btn-vino">Guardar de todos modos</button></div></div></div></div>
+{% endblock %}
+
+{% block scripts_extra %}
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="{{ url_for('static', filename='js/clientes.js') }}?v=2026110402"></script>
+{% endblock %}

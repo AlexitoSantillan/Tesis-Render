@@ -1,0 +1,223 @@
+{% extends "base.html" %}
+
+{% block titulo %}Vendedores | Albeyro{% endblock %}
+
+{% block head_extra %}
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+{% endblock %}
+
+{% block contenido %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+    <div>
+        <p class="seccion-sobretitulo mb-1">Equipo comercial</p>
+        <h1 class="h3 mb-0">Vendedores</h1>
+    </div>
+    <button id="btn-nuevo-vendedor" class="btn btn-vino" type="button">
+        <i class="bi bi-person-plus me-1"></i> Nuevo vendedor
+    </button>
+</div>
+
+<div class="row g-3 mb-4" aria-label="Resumen de vendedores">
+    <div class="col-sm-6 col-xl-4">
+        <article class="tarjeta-resumen">
+            <span class="tarjeta-resumen-etiqueta">Vendedores activos</span>
+            <strong id="resumen-vendedores-activos" class="tarjeta-resumen-valor">—</strong>
+        </article>
+    </div>
+    <div class="col-sm-6 col-xl-4">
+        <article class="tarjeta-resumen">
+            <span class="tarjeta-resumen-etiqueta">Pedidos de hoy</span>
+            <strong id="resumen-pedidos-hoy" class="tarjeta-resumen-valor">—</strong>
+        </article>
+    </div>
+    <div class="col-sm-6 col-xl-4">
+        <article class="tarjeta-resumen">
+            <span class="tarjeta-resumen-etiqueta">Total vendido este mes</span>
+            <strong id="resumen-vendido-mes" class="tarjeta-resumen-valor">S/ —</strong>
+        </article>
+    </div>
+</div>
+
+<div class="card border-0 shadow-sm">
+    <div class="card-body p-3 p-lg-4">
+        <div class="row g-3 align-items-end mb-3">
+            <div class="col-md-3">
+                <label for="filtro-estado-vendedores" class="form-label">Estado</label>
+                <select id="filtro-estado-vendedores" class="form-select">
+                    <option value="activo" selected>Activos</option>
+                    <option value="inactivo">Inactivos</option>
+                </select>
+            </div>
+            <div class="col-md-3">
+                <label for="filtro-tipo-vendedor" class="form-label">Tipo de vendedor</label>
+                <select id="filtro-tipo-vendedor" class="form-select">
+                    <option value="">Todos los tipos</option>
+                    <option value="COBERTURA">Cobertura</option>
+                    <option value="MAYORISTA">Mayorista</option>
+                </select>
+            </div>
+            <div class="col-md-6">
+                <label for="buscador-vendedores" class="form-label">Buscar vendedor</label>
+                <input id="buscador-vendedores" class="form-control" type="search"
+                    placeholder="Buscar por nombre o usuario..." autocomplete="off">
+            </div>
+        </div>
+
+        <div id="vendedores-error" class="alert alert-danger d-none" role="alert"></div>
+        <div id="vendedores-exito" class="alert alert-success d-none" role="status"></div>
+        <div id="vendedores-cargando" class="text-muted py-3">Cargando vendedores...</div>
+        <div id="vendedores-vacio" class="alert alert-light border d-none mb-0" role="status">
+            No hay vendedores para los filtros seleccionados.
+        </div>
+
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+                <thead>
+                    <tr>
+                        <th scope="col">Vendedor</th>
+                        <th scope="col">Usuario</th>
+                        <th scope="col">Tipo</th>
+                        <th scope="col">Clientes asignados</th>
+                        <th scope="col">Pedidos hoy</th>
+                        <th scope="col">Vendido este mes</th>
+                        <th scope="col">Estado</th>
+                        <th scope="col">Acciones</th>
+                    </tr>
+                </thead>
+                <tbody id="cuerpo-tabla-vendedores"></tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<div class="modal fade" id="modal-vendedor" tabindex="-1" aria-hidden="true" aria-labelledby="titulo-modal-vendedor">
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-vendedor-dialogo">
+        <div class="modal-content">
+            <form id="form-vendedor" class="formulario-modal-vendedor">
+                <div class="modal-header">
+                    <div>
+                        <p class="seccion-sobretitulo mb-1">Equipo comercial</p>
+                        <h2 id="titulo-modal-vendedor" class="modal-title fs-4">Nuevo vendedor</h2>
+                    </div>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+                </div>
+                <div class="modal-body modal-vendedor-cuerpo">
+                    <input id="vendedor-id" type="hidden">
+                    <div id="vendedor-form-error" class="alert alert-danger d-none" role="alert"></div>
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <label for="vendedor-nombre" class="form-label">Nombre completo <span class="text-danger">*</span></label>
+                            <input id="vendedor-nombre" class="form-control" type="text" maxlength="100" required autocomplete="name">
+                        </div>
+                        <div class="col-md-6">
+                            <label for="vendedor-tipo" class="form-label">Tipo de vendedor <span class="text-danger">*</span></label>
+                            <select id="vendedor-tipo" class="form-select" required>
+                                <option value="COBERTURA">Cobertura</option>
+                                <option value="MAYORISTA">Mayorista</option>
+                            </select>
+                        </div>
+                        <div class="col-md-6">
+                            <label for="vendedor-usuario" class="form-label">Usuario <span class="text-danger">*</span></label>
+                            <input id="vendedor-usuario" class="form-control" type="text" maxlength="50" required autocomplete="username">
+                        </div>
+                    </div>
+                    <p class="form-text mt-3 mb-0">
+                        Al crear o restablecer una cuenta, el sistema generará una contraseña temporal y solicitará cambiarla en el primer acceso.
+                    </p>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
+                    <button id="btn-guardar-vendedor" type="submit" class="btn btn-vino">Guardar vendedor</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<div class="modal fade" id="modal-detalle-vendedor" tabindex="-1" aria-hidden="true" aria-labelledby="titulo-detalle-vendedor">
+    <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2 id="titulo-detalle-vendedor" class="modal-title fs-5">Detalle del vendedor</h2>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+            </div>
+            <div id="contenido-detalle-vendedor" class="modal-body">
+                <div id="detalle-vendedor-resumen" class="mb-3"></div>
+                <ul class="nav nav-tabs" id="pestanas-clientes-vendedor" role="tablist">
+                    <li class="nav-item"><button class="nav-link active" data-bs-toggle="tab" data-bs-target="#panel-clientes-todos" type="button">Todos</button></li>
+                    <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#panel-clientes-dia" type="button">Por día</button></li>
+                    <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#panel-clientes-mapa" type="button">Mapa</button></li>
+                </ul>
+                <div class="tab-content pt-3">
+                    <section id="panel-clientes-todos" class="tab-pane fade show active">
+                        <label for="buscador-clientes-vendedor" class="form-label">Buscar clientes asignados</label>
+                        <input id="buscador-clientes-vendedor" class="form-control mb-3" type="search" placeholder="Nombre, dirección o ruta...">
+                        <div id="lista-clientes-vendedor"></div>
+                    </section>
+                    <section id="panel-clientes-dia" class="tab-pane fade">
+                        <div id="chips-dia-clientes" class="d-flex flex-wrap gap-2 mb-3"></div>
+                        <div id="grupos-dia-clientes" class="row g-3"></div>
+                    </section>
+                    <section id="panel-clientes-mapa" class="tab-pane fade">
+                        <div id="chips-mapa-clientes" class="d-flex flex-wrap gap-2 mb-2"></div>
+                        <div id="leyenda-mapa-clientes" class="small mb-2"></div>
+                        <div id="aviso-clientes-sin-coordenadas" class="alert alert-warning d-none"></div>
+                        <div id="mapa-clientes-vendedor" class="mapa-clientes-vendedor"></div>
+                    </section>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cerrar</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="modal fade" id="modal-confirmar-vendedor" tabindex="-1" aria-hidden="true" aria-labelledby="titulo-confirmar-vendedor">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2 id="titulo-confirmar-vendedor" class="modal-title fs-5">Confirmar acción</h2>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+            </div>
+            <div class="modal-body">
+                <p id="texto-confirmar-vendedor" class="mb-0"></p>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
+                <button id="btn-confirmar-vendedor" type="button" class="btn btn-vino">Confirmar</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="modal fade" id="modal-password-temporal" tabindex="-1" aria-hidden="true" aria-labelledby="titulo-password-temporal">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2 id="titulo-password-temporal" class="modal-title fs-5">Contraseña temporal</h2>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+            </div>
+            <div class="modal-body">
+                <p class="mb-2">Guarda esta contraseña ahora: no volverá a mostrarse.</p>
+                <div class="input-group">
+                    <input id="password-temporal-vendedor" class="form-control" type="text" readonly aria-label="Contraseña temporal">
+                    <button id="btn-copiar-password-vendedor" type="button" class="btn btn-outline-secondary">
+                        <i class="bi bi-clipboard"></i> Copiar
+                    </button>
+                </div>
+                <p id="mensaje-copiar-password" class="form-text mb-0 mt-2"></p>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-vino" data-bs-dismiss="modal">Entendido</button>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts_extra %}
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="{{ url_for('static', filename='js/vendedores.js') }}"></script>
+{% endblock %}
