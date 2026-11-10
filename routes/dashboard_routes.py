@@ -12,6 +12,7 @@ from utils.decorators import usuario_activo
 dashboard_bp = Blueprint("dashboard", __name__)
 ROLES_DASHBOARD_COMPLETO = {"GERENTE", "ADMIN"}
 ROLES_DASHBOARD_PRODUCTOS = {"GERENTE", "ADMIN", "SECRETARIA"}
+ROLES_DASHBOARD_ASISTENCIA = {"GERENTE", "ADMIN", "SECRETARIA"}
 
 
 def obtener_payload_dashboard():
@@ -63,6 +64,13 @@ def inyectar_contexto_dashboard():
 def inicio():
     """Redirige la raiz del sitio al formulario de inicio de sesión."""
     return redirect(url_for("dashboard.login"))
+
+
+@dashboard_bp.get("/dashboard")
+@requiere_rol_dashboard(*ROLES_DASHBOARD_COMPLETO)
+def dashboard_inicio():
+    """Muestra el dashboard empresarial para gerencia y administración."""
+    return render_template("dashboard/inicio.html")
 
 
 @dashboard_bp.get("/login")
@@ -117,6 +125,9 @@ def cobranzas():
 @requiere_rol_dashboard(*ROLES_DASHBOARD_COMPLETO)
 def reportes():
     """Muestra los reportes disponibles para gerencia y administración."""
+    seccion = request.args.get("seccion")
+    if not seccion or seccion == "panel-ventas":
+        return redirect(url_for("dashboard.dashboard_inicio"))
     return render_template("dashboard/reportes.html")
 
 
@@ -139,3 +150,10 @@ def visitas():
 def productos():
     """Muestra el modulo de gestion de productos del dashboard."""
     return render_template("dashboard/productos.html")
+
+
+@dashboard_bp.get("/dashboard/asistencia")
+@requiere_rol_dashboard(*ROLES_DASHBOARD_ASISTENCIA)
+def asistencia():
+    """Muestra la administración de la ventana diaria de asistencia."""
+    return render_template("dashboard/asistencia.html")

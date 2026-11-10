@@ -13,9 +13,14 @@
         <p class="seccion-sobretitulo mb-1">Equipo comercial</p>
         <h1 class="h3 mb-0">Vendedores</h1>
     </div>
-    <button id="btn-nuevo-vendedor" class="btn btn-vino" type="button">
-        <i class="bi bi-person-plus me-1"></i> Nuevo vendedor
-    </button>
+    <div class="d-flex align-items-center gap-2">
+        <a class="btn btn-outline-primary" href="{{ url_for('dashboard.monitoreo') }}" title="Seguimiento en vivo" aria-label="Seguimiento en vivo">
+            <i class="bi bi-eye" aria-hidden="true"></i>
+        </a>
+        <button id="btn-nuevo-vendedor" class="btn btn-vino" type="button">
+            <i class="bi bi-person-plus me-1"></i> Nuevo vendedor
+        </button>
+    </div>
 </div>
 
 <div class="row g-3 mb-4" aria-label="Resumen de vendedores">

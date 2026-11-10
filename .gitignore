@@ -16,6 +16,11 @@ venv/
 uploads/*
 !uploads/
 !uploads/.gitkeep
+uploads/rostros/
+
+# Modelos faciales descargados (37 MB aprox.; no se versionan)
+models/
+*.onnx
 
 # Respaldos, bases locales y artefactos sensibles
 *.dump

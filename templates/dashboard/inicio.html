@@ -1,0 +1,91 @@
+{% extends "base.html" %}
+
+{% block titulo %}Dashboard empresarial | Albeyro{% endblock %}
+
+{% block contenido %}
+<div class="db-contenedor" aria-live="polite">
+    <header class="db-encabezado">
+        <div>
+            <p class="seccion-sobretitulo mb-1">Gestión empresarial</p>
+            <h1 class="h2 mb-1">Dashboard empresarial</h1>
+            <p id="db-fecha-hoy" class="text-muted mb-0">Cargando fecha de Lima...</p>
+        </div>
+        <div class="db-mes-control" aria-label="Selector de mes">
+            <button id="db-mes-anterior" class="btn btn-outline-secondary" type="button" aria-label="Mes anterior">&lsaquo;</button>
+            <span id="db-mes-nombre" class="db-mes-nombre" aria-live="polite">Cargando mes...</span>
+            <button id="db-mes-siguiente" class="btn btn-outline-secondary" type="button" aria-label="Mes siguiente">&rsaquo;</button>
+        </div>
+    </header>
+
+    <div id="db-error" class="alert alert-danger d-none" role="alert">
+        <span id="db-error-text"></span>
+        <button id="db-reintentar" class="btn btn-sm btn-outline-danger ms-2" type="button">Reintentar</button>
+    </div>
+    <div id="db-cargando" class="db-cargando d-none" role="status" aria-live="polite">
+        <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+        <span>Actualizando indicadores...</span>
+    </div>
+
+    <div id="db-contenido">
+        <section class="db-kpis" aria-label="Indicadores principales">
+            <a class="db-kpi" href="{{ url_for('dashboard.reportes', seccion='ventas') }}">
+                <span class="db-kpi-icon" aria-hidden="true">↗</span><span class="db-kpi-label">Ventas del mes</span>
+                <strong id="db-ventas-total" class="db-kpi-value">—</strong><span id="db-ventas-variacion" class="db-kpi-meta">—</span>
+            </a>
+            <a class="db-kpi" href="{{ url_for('dashboard.pedidos') }}">
+                <span class="db-kpi-icon" aria-hidden="true">▣</span><span class="db-kpi-label">Pedidos</span>
+                <strong id="db-pedidos-total" class="db-kpi-value">—</strong><span id="db-pedidos-pendientes" class="db-kpi-meta">—</span>
+            </a>
+            <a class="db-kpi" href="{{ url_for('dashboard.reportes', seccion='cobranza') }}">
+                <span class="db-kpi-icon" aria-hidden="true">S/</span><span class="db-kpi-label">Por cobrar</span>
+                <strong id="db-cobrar-total" class="db-kpi-value">—</strong><span id="db-cobrar-vencido" class="db-kpi-meta">—</span><small id="db-nota-cobrar" class="db-kpi-nota d-none">al día de hoy</small>
+            </a>
+            <a class="db-kpi" href="{{ url_for('dashboard.reportes', seccion='cobranza') }}">
+                <span class="db-kpi-icon" aria-hidden="true">✓</span><span class="db-kpi-label">Cobrado del mes</span>
+                <strong id="db-cobrado-total" class="db-kpi-value">—</strong>
+            </a>
+            <a class="db-kpi" href="{{ url_for('dashboard.reportes', seccion='entregas') }}">
+                <span class="db-kpi-icon" aria-hidden="true">▱</span><span class="db-kpi-label">Entregas pendientes</span>
+                <strong id="db-entregas-pendientes" class="db-kpi-value">—</strong><small id="db-nota-entregas" class="db-kpi-nota d-none">al día de hoy</small>
+            </a>
+            <a class="db-kpi" href="{{ url_for('dashboard.reportes', seccion='stock') }}">
+                <span class="db-kpi-icon" aria-hidden="true">▤</span><span class="db-kpi-label">Inventario</span>
+                <strong id="db-inventario-reponer" class="db-kpi-value">—</strong><span id="db-inventario-vencer" class="db-kpi-meta">—</span><small id="db-nota-inventario" class="db-kpi-nota d-none">al día de hoy</small>
+            </a>
+        </section>
+
+        <section class="db-operacion" aria-labelledby="db-titulo-operacion">
+            <div class="db-seccion-heading"><h2 id="db-titulo-operacion">Operación de hoy</h2><span id="db-operacion-fecha" class="db-muted"></span></div>
+            <div class="db-operacion-grid">
+                <a class="db-card db-operacion-card" href="{{ url_for('dashboard.asistencia') }}"><div class="db-operacion-icon" aria-hidden="true">◷</div><h3>Asistencia</h3><div id="db-asistencia-contenido"></div></a>
+                <a class="db-card db-operacion-card" href="{{ url_for('dashboard.visitas') }}"><div class="db-operacion-icon" aria-hidden="true">⌖</div><h3>Visitas</h3><div id="db-visitas-contenido"></div></a>
+                <a class="db-card db-operacion-card" href="{{ url_for('dashboard.reportes', seccion='entregas') }}"><div class="db-operacion-icon" aria-hidden="true">▱</div><h3>Entregas de hoy</h3><div id="db-entregas-hoy-contenido"></div></a>
+            </div>
+        </section>
+
+        <section class="db-fila-comercial" aria-label="Rendimiento comercial">
+            <article class="db-card db-medidor-card"><h2>Rendimiento del mes</h2><div id="db-medidor" class="db-medidor"></div></article>
+            <article class="db-card db-ranking-card"><div class="db-card-heading"><h2>Ranking de vendedores</h2><span id="db-ranking-mes" class="db-muted">Mes seleccionado</span></div><div id="db-ranking" class="db-ranking-lista"></div></article>
+        </section>
+
+        <section class="db-fila-tendencia" aria-label="Tendencia de ventas">
+            <article class="db-card db-chart-card"><div class="db-card-heading"><h2>Ventas por día</h2><span id="db-chart-dias-mes" class="db-muted"></span></div><div id="db-dias-vacio" class="db-vacio d-none">Aún no hay ventas en este mes.</div><div class="db-chart-wrap"><canvas id="db-chart-dias" aria-label="Gráfico de ventas por día"></canvas></div></article>
+            <article class="db-card"><div class="db-card-heading"><h2>Productos más vendidos</h2><span class="db-muted">Top 8</span></div><div id="db-productos" class="db-productos-lista"></div></article>
+        </section>
+
+        <section class="db-alertas" aria-labelledby="db-titulo-alertas">
+            <div class="db-seccion-heading"><h2 id="db-titulo-alertas">Alertas que requieren acción</h2></div>
+            <div class="db-alertas-grid">
+                <article class="db-card db-alerta-card"><div class="db-alerta-heading"><h3>Stock por reponer</h3><a href="{{ url_for('dashboard.reportes', seccion='stock') }}">Ver todo</a></div><div id="db-alertas-stock"></div></article>
+                <article class="db-card db-alerta-card"><div class="db-alerta-heading"><h3>Lotes por vencer</h3><a href="{{ url_for('dashboard.reportes', seccion='stock') }}">Ver todo</a></div><div id="db-alertas-lotes"></div></article>
+                <article class="db-card db-alerta-card"><div class="db-alerta-heading"><h3>Deudas vencidas</h3><a href="{{ url_for('dashboard.reportes', seccion='cobranza') }}">Ver todo</a></div><div id="db-alertas-deudas"></div></article>
+            </div>
+        </section>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts_extra %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+<script src="{{ url_for('static', filename='js/dashboard_inicio.js') }}?v=2026111001"></script>
+{% endblock %}

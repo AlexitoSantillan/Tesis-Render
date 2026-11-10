@@ -71,7 +71,7 @@
                     guardarSesion(datos.token, datos.usuario);
                     window.location.href = datos.usuario.rol === "SECRETARIA"
                         ? "/dashboard/productos"
-                        : "/dashboard/mapa";
+                        : "/dashboard";
                 } catch (error) {
                     console.error("Error al iniciar sesión:", error);
                     mostrarError("No fue posible conectar con el servidor");

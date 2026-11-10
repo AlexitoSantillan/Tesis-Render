@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+
+{% block titulo %}Asistencia | Albeyro{% endblock %}
+
+{% block contenido %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+    <div>
+        <p class="seccion-sobretitulo mb-1">Control de personal</p>
+        <h1 class="h3 mb-0">Asistencia</h1>
+        <p class="text-muted mb-0 mt-1">Abre la ventana de entrada durante 30 minutos cada mañana.</p>
+    </div>
+</div>
+
+<div id="asistencia-error" class="alert alert-danger d-none" role="alert" aria-live="assertive"></div>
+<div id="asistencia-mensaje" class="alert alert-success d-none" role="status" aria-live="polite"></div>
+
+<section class="asistencia-estado-panel" aria-labelledby="asistencia-titulo-estado">
+    <div class="d-flex flex-wrap justify-content-between align-items-start gap-3">
+        <div>
+            <span class="tarjeta-resumen-etiqueta">Estado de la ventana</span>
+            <h2 id="asistencia-titulo-estado" class="h3 mb-2">
+                <span id="asistencia-estado" class="asistencia-estado sin-abrir">Sin abrir</span>
+            </h2>
+            <p id="asistencia-hora-actual" class="mb-1">Hora actual de Lima: —</p>
+            <p id="asistencia-contador" class="asistencia-contador mb-0" aria-live="polite"></p>
+        </div>
+        <div class="asistencia-detalle">
+            <p class="mb-1"><strong>Abierta por:</strong> <span id="asistencia-abierta-por">—</span></p>
+            <p class="mb-0"><strong>Hora de apertura:</strong> <span id="asistencia-abierta-en">—</span></p>
+        </div>
+    </div>
+    <div class="d-flex flex-wrap gap-2 mt-4">
+        <button id="btn-asistencia-abrir" class="btn btn-primary" type="button">Abrir asistencia</button>
+        <button id="btn-asistencia-cerrar" class="btn btn-outline-danger" type="button">Cerrar asistencia</button>
+        <button id="btn-asistencia-reabrir" class="btn btn-outline-warning" type="button">Reabrir</button>
+    </div>
+</section>
+
+<p class="text-muted small mt-3 mb-0">La hora y el estado los determina el servidor en America/Lima. Esta pantalla se actualiza cada 30 segundos.</p>
+{% endblock %}
+
+{% block scripts_extra %}
+<script src="{{ url_for('static', filename='js/asistencia.js') }}?v=20261109"></script>
+{% endblock %}

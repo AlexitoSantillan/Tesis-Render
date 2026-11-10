@@ -18,14 +18,14 @@
         </div>
         <nav class="nav flex-column">
             {% if dashboard_rol in ['GERENTE', 'ADMIN'] %}
+            <a class="nav-link {% if request.endpoint == 'dashboard.dashboard_inicio' %}active{% endif %}" href="{{ url_for('dashboard.dashboard_inicio') }}">Dashboard</a>
             <a class="nav-link {% if request.endpoint == 'dashboard.mapa_clientes' %}active{% endif %}" href="{{ url_for('dashboard.mapa_clientes') }}">Mapa de clientes</a>
-            <a class="nav-link {% if request.endpoint == 'dashboard.monitoreo' %}active{% endif %}" href="{{ url_for('dashboard.monitoreo') }}">Vendedores en vivo</a>
             <a class="nav-link {% if request.endpoint == 'dashboard.visitas' %}active{% endif %}" href="{{ url_for('dashboard.visitas') }}">Visitas</a>
             <a class="nav-link {% if request.endpoint == 'dashboard.clientes' %}active{% endif %}" href="{{ url_for('dashboard.clientes') }}">Clientes</a>
             {% endif %}
             <a class="nav-link {% if request.endpoint == 'dashboard.productos' %}active{% endif %}" href="{{ url_for('dashboard.productos') }}">Productos</a>
             {% if dashboard_rol in ['GERENTE', 'ADMIN'] %}
-            <a class="nav-link {% if request.endpoint == 'dashboard.vendedores' %}active{% endif %}" href="{{ url_for('dashboard.vendedores') }}">Vendedores</a>
+            <a class="nav-link {% if request.endpoint in ['dashboard.vendedores', 'dashboard.monitoreo'] %}active{% endif %}" href="{{ url_for('dashboard.vendedores') }}">Vendedores</a>
             <a class="nav-link {% if request.endpoint == 'dashboard.repartidores' %}active{% endif %}" href="{{ url_for('dashboard.repartidores') }}">Repartidores</a>
             <a class="nav-link {% if request.endpoint == 'dashboard.pedidos' %}active{% endif %}" href="{{ url_for('dashboard.pedidos') }}">Pedidos</a>
             <a class="nav-link {% if request.endpoint == 'dashboard.cobranzas' %}active{% endif %}" href="{{ url_for('dashboard.cobranzas') }}">Cobranzas</a>
@@ -38,7 +38,9 @@
                 <a class="nav-link nav-link-sub {% if (seccion == 'visitas' and request.endpoint == 'dashboard.visitas') or (seccion != 'visitas' and en_reportes and request.args.get('seccion', 'ventas') == seccion) %}active{% endif %}" href="{{ url_for('dashboard.visitas') if seccion == 'visitas' else url_for('dashboard.reportes', seccion=seccion) }}">{{ etiqueta }}</a>
                 {% endfor %}
             </div>
-            <a class="nav-link" href="#">Asistencia</a>
+            {% endif %}
+            {% if dashboard_rol in ['GERENTE', 'ADMIN', 'SECRETARIA'] %}
+            <a class="nav-link {% if request.endpoint == 'dashboard.asistencia' %}active{% endif %}" href="{{ url_for('dashboard.asistencia') }}">Asistencia</a>
             {% endif %}
         </nav>
     </aside>

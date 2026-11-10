@@ -9,7 +9,7 @@ from utils.decorators import requiere_rol, requiere_token
 
 
 usuarios_bp = Blueprint("usuarios", __name__)
-ROLES_CREABLES = {"VENDEDOR", "REPARTIDOR"}
+ROLES_CREABLES = {"VENDEDOR", "REPARTIDOR", "SECRETARIA"}
 TIPOS_VENDEDOR = {"COBERTURA", "MAYORISTA"}
 
 
@@ -23,7 +23,7 @@ def respuesta_error_bd(mensaje_log: str):
 @requiere_token
 @requiere_rol("GERENTE", "ADMIN")
 def crear_usuario():
-    """Crea vendedores o repartidores desde una cuenta autorizada."""
+    """Crea vendedores, repartidores o una secretaria autorizada."""
     datos = request.get_json(silent=True) or {}
     nombre = datos.get("nombre")
     nombre_usuario = datos.get("usuario")
@@ -38,8 +38,12 @@ def crear_usuario():
         or rol not in ROLES_CREABLES
     ):
         return jsonify(
-            {"mensaje": "Datos inválidos. El rol debe ser VENDEDOR o REPARTIDOR"}
+            {"mensaje": "Datos inválidos. El rol debe ser VENDEDOR, REPARTIDOR o SECRETARIA"}
         ), 400
+    if rol == "SECRETARIA" and request.usuario_actual["rol"] != "GERENTE":
+        return jsonify(
+            {"mensaje": "Solo GERENTE puede crear usuarios SECRETARIA"}
+        ), 403
     if rol == "VENDEDOR" and tipo_vendedor not in TIPOS_VENDEDOR:
         return jsonify(
             {"mensaje": "tipo_vendedor debe ser COBERTURA o MAYORISTA"}

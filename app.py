@@ -4,37 +4,45 @@ import psycopg2
 
 from database import get_connection
 from routes.auth_routes import auth_bp
+from routes.asistencia_routes import asistencia_bp
 from routes.asistente_routes import asistente_bp
 from routes.clientes_routes import clientes_bp
 from routes.cobranzas_routes import cobranzas_bp
 from routes.dashboard_routes import dashboard_bp
+from routes.dashboard_resumen_routes import dashboard_resumen_bp
 from routes.ingresos_routes import ingresos_bp
 from routes.entregas_routes import entregas_bp
 from routes.pedidos_routes import pedidos_bp
 from routes.productos_routes import productos_bp
 from routes.repartidores_routes import repartidores_bp
 from routes.reportes_routes import reportes_bp
+from routes.reportes_panel_routes import reportes_panel_bp
 from routes.usuarios_routes import usuarios_bp
 from routes.vendedores_routes import vendedores_bp
 from routes.visitas_routes import visitas_bp
+from routes.vendedor_ventas_routes import vendedor_ventas_bp
 from services.monitor_scheduler import iniciar_scheduler
 
 app = Flask(__name__)
 CORS(app)
 app.register_blueprint(auth_bp)
+app.register_blueprint(asistencia_bp)
 app.register_blueprint(asistente_bp)
 app.register_blueprint(clientes_bp)
 app.register_blueprint(cobranzas_bp)
 app.register_blueprint(dashboard_bp)
+app.register_blueprint(dashboard_resumen_bp)
 app.register_blueprint(ingresos_bp)
 app.register_blueprint(entregas_bp)
 app.register_blueprint(pedidos_bp)
 app.register_blueprint(productos_bp)
 app.register_blueprint(repartidores_bp)
 app.register_blueprint(reportes_bp)
+app.register_blueprint(reportes_panel_bp)
 app.register_blueprint(usuarios_bp)
 app.register_blueprint(vendedores_bp)
 app.register_blueprint(visitas_bp)
+app.register_blueprint(vendedor_ventas_bp)
 monitor_scheduler = iniciar_scheduler()
 
 @app.route("/test-db")
