@@ -14,6 +14,9 @@ from routes.ingresos_routes import ingresos_bp
 from routes.entregas_routes import entregas_bp
 from routes.pedidos_routes import pedidos_bp
 from routes.productos_routes import productos_bp
+from routes.proveedores_routes import proveedores_bp
+from routes.compras_routes import compras_bp
+from routes.cuentas_pagar_routes import cuentas_pagar_bp
 from routes.repartidores_routes import repartidores_bp
 from routes.reportes_routes import reportes_bp
 from routes.reportes_panel_routes import reportes_panel_bp
@@ -36,6 +39,9 @@ app.register_blueprint(ingresos_bp)
 app.register_blueprint(entregas_bp)
 app.register_blueprint(pedidos_bp)
 app.register_blueprint(productos_bp)
+app.register_blueprint(proveedores_bp)
+app.register_blueprint(compras_bp)
+app.register_blueprint(cuentas_pagar_bp)
 app.register_blueprint(repartidores_bp)
 app.register_blueprint(reportes_bp)
 app.register_blueprint(reportes_panel_bp)

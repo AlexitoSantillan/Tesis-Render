@@ -2,6 +2,7 @@
 
 let productos = [];
 let productosParaIngreso = [];
+let proveedoresParaIngreso = [];
 let catalogoPresentaciones = [];
 let panelProducto;
 let modalIngreso;
@@ -59,6 +60,41 @@ async function leerRespuesta(respuesta) {
         throw new Error(datos.mensaje || `No fue posible completar la solicitud (${respuesta.status})`);
     }
     return datos;
+}
+
+async function cargarProveedoresIngreso() {
+    proveedoresParaIngreso = await leerRespuesta(
+        await fetchConToken("/api/proveedores?estado=activos&limite=100")
+    );
+    const lista = document.getElementById("ingreso-proveedores-list");
+    if (!lista) return;
+    lista.replaceChildren(new Option("Sin proveedor"));
+    proveedoresParaIngreso.forEach((proveedor) => {
+        const opcion = new Option(
+            `${proveedor.ruc} · ${proveedor.razon_social}`,
+            `${proveedor.ruc} · ${proveedor.razon_social}`
+        );
+        lista.appendChild(opcion);
+    });
+}
+
+function proveedorSeleccionadoIngreso() {
+    const campo = document.getElementById("ingreso-proveedor");
+    const oculto = document.getElementById("ingreso-proveedor-id");
+    const texto = campo.value.trim();
+    if (!texto || texto === "Sin proveedor") {
+        oculto.value = "";
+        return null;
+    }
+    const proveedor = proveedoresParaIngreso.find(
+        (item) => `${item.ruc} · ${item.razon_social}` === texto
+    );
+    if (!proveedor) {
+        oculto.value = "";
+        throw new Error("Selecciona un proveedor activo de la lista o elige Sin proveedor.");
+    }
+    oculto.value = String(proveedor.id);
+    return proveedor;
 }
 
 function estadoProducto(producto) {
@@ -434,6 +470,7 @@ async function abrirIngreso(productoId = "") {
         document.getElementById("form-ingreso").reset();
         obtenerContenedorLineasIngreso().replaceChildren();
         productosParaIngreso = await leerRespuesta(await fetchConToken("/api/productos"));
+        await cargarProveedoresIngreso();
         agregarLineaIngreso(productoId);
         modalIngreso.show();
     } catch (error) {
@@ -448,8 +485,9 @@ async function guardarIngreso() {
         const lineas = [...document.querySelectorAll(".linea-ingreso")].map((linea) => ({producto_id: Number(linea.querySelector(".ingreso-producto").value), presentacion_id: Number(linea.dataset.presentacionId), cantidad: Number(linea.querySelector(".ingreso-cantidad").value), fecha_vencimiento: linea.querySelector(".ingreso-vencimiento").value, codigo_lote: linea.querySelector(".ingreso-lote").value.trim() || null}));
         if (!lineas.length) throw new Error("Agrega al menos una línea de ingreso");
         if (lineas.some((linea) => !Number.isInteger(linea.producto_id) || !Number.isInteger(linea.presentacion_id) || !Number.isInteger(linea.cantidad) || linea.cantidad <= 0 || !linea.fecha_vencimiento)) throw new Error("Cada línea requiere producto con Caja habilitada, cantidad de cajas entera positiva y vencimiento");
+        const proveedor = proveedorSeleccionadoIngreso();
         boton.disabled = true;
-        await leerRespuesta(await fetchConToken("/api/ingresos", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({proveedor: document.getElementById("ingreso-proveedor").value.trim() || null, documento_ref: document.getElementById("ingreso-documento").value.trim() || null, observaciones: document.getElementById("ingreso-observaciones").value.trim() || null, lineas})}));
+        await leerRespuesta(await fetchConToken("/api/ingresos", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({proveedor: proveedor?.razon_social || null, proveedor_id: proveedor?.id || null, documento_ref: document.getElementById("ingreso-documento").value.trim() || null, observaciones: document.getElementById("ingreso-observaciones").value.trim() || null, lineas})}));
         modalIngreso.hide();
         mostrarMensaje("productos-mensaje", "Ingreso registrado correctamente", "success");
         await cargarProductos();
@@ -516,6 +554,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     document.getElementById("form-producto").addEventListener("submit", (evento) => { evento.preventDefault(); guardarProducto(); });
     document.getElementById("btn-confirmar-equivalencias").addEventListener("click", () => { modalEquivalencias.hide(); guardarProducto(true); });
     document.getElementById("btn-agregar-linea-ingreso").addEventListener("click", () => agregarLineaIngreso());
+    document.getElementById("ingreso-proveedor").addEventListener("input", () => { document.getElementById("ingreso-proveedor-id").value = ""; });
     document.getElementById("form-ingreso").addEventListener("submit", (evento) => { evento.preventDefault(); guardarIngreso(); });
     document.getElementById("btn-filtrar-historial").addEventListener("click", cargarHistorial);
     document.getElementById("tabla-productos-cuerpo").addEventListener("click", (evento) => { const boton = evento.target.closest("button[data-accion]"); if (!boton) return; const id = Number(boton.dataset.productoId); if (boton.dataset.accion === "editar") abrirProducto(id); else if (boton.dataset.accion === "ingreso") abrirIngreso(id); });

@@ -24,6 +24,9 @@
             <a class="nav-link {% if request.endpoint == 'dashboard.clientes' %}active{% endif %}" href="{{ url_for('dashboard.clientes') }}">Clientes</a>
             {% endif %}
             <a class="nav-link {% if request.endpoint == 'dashboard.productos' %}active{% endif %}" href="{{ url_for('dashboard.productos') }}">Productos</a>
+            {% if dashboard_rol in ['GERENTE', 'ADMIN', 'SECRETARIA'] %}
+            <a class="nav-link {% if request.endpoint == 'dashboard.proveedores' %}active{% endif %}" href="{{ url_for('dashboard.proveedores') }}">Proveedores</a>
+            {% endif %}
             {% if dashboard_rol in ['GERENTE', 'ADMIN'] %}
             <a class="nav-link {% if request.endpoint in ['dashboard.vendedores', 'dashboard.monitoreo'] %}active{% endif %}" href="{{ url_for('dashboard.vendedores') }}">Vendedores</a>
             <a class="nav-link {% if request.endpoint == 'dashboard.repartidores' %}active{% endif %}" href="{{ url_for('dashboard.repartidores') }}">Repartidores</a>

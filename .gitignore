@@ -43,4 +43,5 @@ logs/
 tmp_*
 **/_tmp_*
 scripts/regenerar_hashes_prueba.py
+scripts/.demo_proveedores_test.ids.json
 *.tmp

@@ -13,6 +13,7 @@ dashboard_bp = Blueprint("dashboard", __name__)
 ROLES_DASHBOARD_COMPLETO = {"GERENTE", "ADMIN"}
 ROLES_DASHBOARD_PRODUCTOS = {"GERENTE", "ADMIN", "SECRETARIA"}
 ROLES_DASHBOARD_ASISTENCIA = {"GERENTE", "ADMIN", "SECRETARIA"}
+ROLES_DASHBOARD_PROVEEDORES = {"GERENTE", "ADMIN", "SECRETARIA"}
 
 
 def obtener_payload_dashboard():
@@ -150,6 +151,13 @@ def visitas():
 def productos():
     """Muestra el modulo de gestion de productos del dashboard."""
     return render_template("dashboard/productos.html")
+
+
+@dashboard_bp.get("/dashboard/proveedores")
+@requiere_rol_dashboard(*ROLES_DASHBOARD_PROVEEDORES)
+def proveedores():
+    """Muestra proveedores, compras y cuentas por pagar."""
+    return render_template("dashboard/proveedores.html")
 
 
 @dashboard_bp.get("/dashboard/asistencia")

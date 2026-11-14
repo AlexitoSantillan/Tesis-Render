@@ -79,6 +79,7 @@
                 <article class="db-card db-alerta-card"><div class="db-alerta-heading"><h3>Stock por reponer</h3><a href="{{ url_for('dashboard.reportes', seccion='stock') }}">Ver todo</a></div><div id="db-alertas-stock"></div></article>
                 <article class="db-card db-alerta-card"><div class="db-alerta-heading"><h3>Lotes por vencer</h3><a href="{{ url_for('dashboard.reportes', seccion='stock') }}">Ver todo</a></div><div id="db-alertas-lotes"></div></article>
                 <article class="db-card db-alerta-card"><div class="db-alerta-heading"><h3>Deudas vencidas</h3><a href="{{ url_for('dashboard.reportes', seccion='cobranza') }}">Ver todo</a></div><div id="db-alertas-deudas"></div></article>
+                <article class="db-card db-alerta-card"><div class="db-alerta-heading"><h3>Pagos a proveedores</h3><a href="{{ url_for('dashboard.proveedores') }}#cuentas">Ver todo</a></div><div id="db-alertas-proveedores"></div></article>
             </div>
         </section>
     </div>
@@ -87,5 +88,5 @@
 
 {% block scripts_extra %}
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
-<script src="{{ url_for('static', filename='js/dashboard_inicio.js') }}?v=2026111001"></script>
+<script src="{{ url_for('static', filename='js/dashboard_inicio.js') }}?v=2026111302"></script>
 {% endblock %}

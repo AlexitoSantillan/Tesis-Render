@@ -4,7 +4,7 @@ Las consultas de este modulo son de solo lectura. Cada bloque usa una conexion
 independiente para que un error en una consulta no aborte el resto del resumen.
 """
 
-from datetime import date
+from datetime import date, timedelta
 from zoneinfo import ZoneInfo
 
 from flask import Blueprint, current_app, jsonify, request
@@ -25,6 +25,7 @@ from routes.reportes_routes import (
     _presentaciones_por_producto,
     _stock_comercial,
 )
+from routes.cuentas_pagar_routes import DIAS_ALERTA_PAGO_PROVEEDOR
 from services.ventas_reglas import ESTADOS_VENTA
 from utils.decorators import requiere_rol, requiere_token
 from utils.tiempo import ahora_lima
@@ -287,6 +288,47 @@ def _alertas_deudas(cursor, hoy):
     ]
 
 
+def _alertas_pagos_proveedores(cursor, hoy):
+    limite = hoy + timedelta(days=DIAS_ALERTA_PAGO_PROVEEDOR)
+    cursor.execute(
+        """
+        SELECT p.razon_social,
+               c.serie || '-' || c.numero,
+               cxp.saldo,
+               cxp.fecha_vencimiento,
+               CASE WHEN cxp.fecha_vencimiento < %s THEN 'VENCIDA'
+                    ELSE 'POR_VENCER' END,
+               CASE WHEN cxp.fecha_vencimiento < %s
+                    THEN (%s - cxp.fecha_vencimiento)
+                    ELSE NULL END,
+               CASE WHEN cxp.fecha_vencimiento >= %s
+                    THEN (cxp.fecha_vencimiento - %s)
+                    ELSE NULL END
+          FROM cuentas_por_pagar AS cxp
+          INNER JOIN proveedores AS p ON p.id = cxp.proveedor_id
+          INNER JOIN compras AS c ON c.id = cxp.compra_id
+         WHERE cxp.estado = 'PENDIENTE'
+           AND cxp.saldo > 0
+           AND cxp.fecha_vencimiento <= %s
+         ORDER BY cxp.fecha_vencimiento ASC, cxp.id ASC
+         LIMIT 5
+        """,
+        (hoy, hoy, hoy, hoy, hoy, limite),
+    )
+    return [
+        {
+            "proveedor": fila[0],
+            "documento": fila[1],
+            "saldo": _dinero(fila[2]),
+            "fecha_vencimiento": fila[3].isoformat(),
+            "estado": fila[4],
+            "dias_atraso": int(fila[5]) if fila[5] is not None else None,
+            "dias_restantes": int(fila[6]) if fila[6] is not None else None,
+        }
+        for fila in cursor.fetchall()
+    ]
+
+
 def _operacion_entregas(cursor, hoy):
     fecha = "(COALESCE(e.fecha_hora_entrega, e.inicio_reparto_en) AT TIME ZONE 'America/Lima')::date"
     cursor.execute(
@@ -491,6 +533,11 @@ def dashboard_resumen():
         "deudas_vencidas": _seguro(
             "alertas.deudas_vencidas",
             lambda cursor: _alertas_deudas(cursor, hoy),
+            errores,
+        ),
+        "pagos_proveedores": _seguro(
+            "alertas.pagos_proveedores",
+            lambda cursor: _alertas_pagos_proveedores(cursor, hoy),
             errores,
         ),
     }

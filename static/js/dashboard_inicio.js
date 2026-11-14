@@ -271,6 +271,16 @@ function dbRenderAlertas(datos) {
         fila.append(dbTexto(item.cliente || "Cliente", "db-alerta-nombre"), dbTexto(`${item.saldo || "S/ 0.00"} · ${Number(item.dias_vencida || 0)} días vencida`, "db-alerta-detalle"));
         return fila;
     });
+    dbRenderAlertasLista(dbEl("db-alertas-proveedores"), alertas.pagos_proveedores, (item) => {
+        const fila = document.createElement("div"); fila.className = "db-alerta-item";
+        const proveedor = dbTexto(item.proveedor || "Proveedor", "db-alerta-nombre");
+        const documento = dbTexto(item.documento || "Sin documento", "db-alerta-detalle");
+        const saldo = dbTexto(item.saldo || "S/ 0.00", "db-alerta-detalle");
+        const dias = Number(item.dias || 0);
+        const texto = item.estado === "VENCIDA" ? `Vencida hace ${Math.abs(dias)} días` : `Vence en ${dias} días`;
+        fila.append(proveedor, documento, saldo, dbTexto(texto, `db-alerta-insignia ${item.estado === "VENCIDA" ? "db-alerta-roja" : "db-alerta-ambar"}`));
+        return fila;
+    });
 }
 
 function dbFechaLegible(fecha) {

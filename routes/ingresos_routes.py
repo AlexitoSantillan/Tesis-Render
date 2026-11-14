@@ -105,10 +105,12 @@ def validar_lineas(datos):
 def validar_cabecera(datos):
     """Valida los campos opcionales de la cabecera de ingreso."""
     proveedor = datos.get("proveedor")
+    proveedor_id = datos.get("proveedor_id")
     documento_ref = datos.get("documento_ref")
     observaciones = datos.get("observaciones")
     if (
         (proveedor is not None and not isinstance(proveedor, str))
+        or (proveedor_id is not None and not es_entero_positivo(proveedor_id))
         or (documento_ref is not None and not isinstance(documento_ref, str))
         or (observaciones is not None and not isinstance(observaciones, str))
         or (isinstance(proveedor, str) and len(proveedor.strip()) > 150)
@@ -117,6 +119,7 @@ def validar_cabecera(datos):
         raise ErrorValidacionIngreso("Los datos de cabecera no son válidos")
     return {
         "proveedor": proveedor.strip() if isinstance(proveedor, str) else None,
+        "proveedor_id": proveedor_id,
         "documento_ref": (
             documento_ref.strip() if isinstance(documento_ref, str) else None
         ),
@@ -230,6 +233,7 @@ def convertir_ingreso_resumen(fila):
     (
         ingreso_id,
         proveedor,
+        proveedor_id,
         documento_ref,
         fecha_ingreso,
         usuario_id,
@@ -242,6 +246,7 @@ def convertir_ingreso_resumen(fila):
     return {
         "id": ingreso_id,
         "proveedor": proveedor,
+        "proveedor_id": proveedor_id,
         "documento_ref": documento_ref,
         "fecha_ingreso": fecha_json(fecha_ingreso),
         "usuario_id": usuario_id,
@@ -304,15 +309,27 @@ def crear_ingreso():
                     cursor, linea["producto_id"], linea["presentacion_id"]
                 )
 
+            if cabecera["proveedor_id"] is not None:
+                cursor.execute(
+                    "SELECT razon_social FROM proveedores WHERE id = %s AND activo = TRUE",
+                    (cabecera["proveedor_id"],),
+                )
+                proveedor_catalogo = cursor.fetchone()
+                if proveedor_catalogo is None:
+                    raise ErrorValidacionIngreso("El proveedor indicado no existe o está inactivo")
+                if not cabecera["proveedor"]:
+                    cabecera["proveedor"] = proveedor_catalogo[0]
+
             cursor.execute(
                 """
                 INSERT INTO ingresos_mercaderia (
-                    proveedor, documento_ref, usuario_id, observaciones
-                ) VALUES (%s, %s, %s, %s)
+                    proveedor, proveedor_id, documento_ref, usuario_id, observaciones
+                ) VALUES (%s, %s, %s, %s, %s)
                 RETURNING id, fecha_ingreso, creado_en
                 """,
                 (
                     cabecera["proveedor"],
+                    cabecera["proveedor_id"],
                     cabecera["documento_ref"],
                     request.usuario_actual["usuario_id"],
                     cabecera["observaciones"],
@@ -385,6 +402,7 @@ def crear_ingreso():
         {
             "id": ingreso_id,
             "proveedor": cabecera["proveedor"],
+            "proveedor_id": cabecera["proveedor_id"],
             "documento_ref": cabecera["documento_ref"],
             "fecha_ingreso": fecha_json(fecha_ingreso),
             "observaciones": cabecera["observaciones"],
@@ -432,14 +450,16 @@ def listar_ingresos():
         with conexion.cursor() as cursor:
             cursor.execute(
                 f"""
-                SELECT im.id, im.proveedor, im.documento_ref, im.fecha_ingreso,
+                SELECT im.id, COALESCE(p.razon_social, im.proveedor), im.proveedor_id,
+                       im.documento_ref, im.fecha_ingreso,
                        im.usuario_id, u.nombre, im.observaciones, im.creado_en,
                        COUNT(idet.id), COALESCE(SUM(idet.cantidad_base), 0)
                 FROM ingresos_mercaderia AS im
                 INNER JOIN usuarios AS u ON u.id = im.usuario_id
+                LEFT JOIN proveedores AS p ON p.id = im.proveedor_id
                 LEFT JOIN ingreso_detalles AS idet ON idet.ingreso_id = im.id
                 {where}
-                GROUP BY im.id, u.nombre
+                GROUP BY im.id, p.razon_social, u.nombre
                 ORDER BY im.fecha_ingreso DESC, im.id DESC
                 """,
                 parametros,
@@ -471,10 +491,12 @@ def obtener_ingreso(ingreso_id):
         with conexion.cursor() as cursor:
             cursor.execute(
                 """
-                SELECT im.id, im.proveedor, im.documento_ref, im.fecha_ingreso,
+                SELECT im.id, COALESCE(p.razon_social, im.proveedor), im.proveedor_id,
+                       im.documento_ref, im.fecha_ingreso,
                        im.usuario_id, u.nombre, im.observaciones, im.creado_en
                 FROM ingresos_mercaderia AS im
                 INNER JOIN usuarios AS u ON u.id = im.usuario_id
+                LEFT JOIN proveedores AS p ON p.id = im.proveedor_id
                 WHERE im.id = %s
                 """,
                 (ingreso_id,),
@@ -485,6 +507,7 @@ def obtener_ingreso(ingreso_id):
             (
                 _ingreso_id,
                 proveedor,
+                proveedor_id,
                 documento_ref,
                 fecha_ingreso,
                 usuario_id,
@@ -568,6 +591,7 @@ def obtener_ingreso(ingreso_id):
         {
             "id": ingreso_id,
             "proveedor": proveedor,
+            "proveedor_id": proveedor_id,
             "documento_ref": documento_ref,
             "fecha_ingreso": fecha_json(fecha_ingreso),
             "usuario_id": usuario_id,
