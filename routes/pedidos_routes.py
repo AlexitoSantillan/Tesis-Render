@@ -10,6 +10,7 @@ from flask import Blueprint, current_app, jsonify, request
 from database import get_connection
 from services.ventas_reglas import ESTADOS_VENTA
 from utils.decorators import requiere_rol, requiere_token
+from utils.entrega import construir_bloque_entrega
 from utils.stock_utils import calcular_stock_comercial, texto_cantidad
 from utils.sql_errors import estado_error_sql
 from utils.tiempo import ahora_lima
@@ -893,6 +894,31 @@ def obtener_pedido(pedido_id):
         if conexion is not None:
             conexion.close()
     return jsonify(pedido)
+
+
+@pedidos_bp.get("/api/pedidos/<int:pedido_id>/entrega")
+@requiere_token
+def obtener_entrega_del_pedido(pedido_id):
+    """Devuelve el bloque de entrega con datos del receptor protegidos por rol."""
+    rol = request.usuario_actual["rol"]
+    usuario_id = request.usuario_actual["usuario_id"]
+    conexion = None
+    try:
+        conexion = get_connection()
+        with conexion.cursor() as cursor:
+            estado, entrega = construir_bloque_entrega(
+                cursor, pedido_id, rol, usuario_id
+            )
+    except (ConnectionError, psycopg2.Error):
+        return respuesta_error_bd("Error al consultar la entrega del pedido")
+    finally:
+        if conexion is not None:
+            conexion.close()
+    if estado == "NOT_FOUND":
+        return jsonify({"mensaje": "Pedido no encontrado"}), 404
+    if estado == "FORBIDDEN":
+        return jsonify({"mensaje": "No tienes permisos para esta acción"}), 403
+    return jsonify({"entrega": entrega})
 
 
 @pedidos_bp.put("/api/pedidos/<int:pedido_id>/condicion-pago")

@@ -721,6 +721,9 @@ button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible
 .asistencia-contador { color: #0e7c86; font-size: 1.35rem; font-weight: 700; }
 .asistencia-detalle { color: #42575b; min-width: 250px; }
 
+.pedido-entrega-bloque { background: #f8fbfb; border-color: #dbe8ea !important; }
+.pedido-archivo-entrega-imagen { max-height: 70vh; object-fit: contain; }
+
 @media (max-width: 768px) {
     .clientes-tabla { min-width: 1040px; }
     .clientes-dias-botones { gap: .35rem; }

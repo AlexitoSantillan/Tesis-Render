@@ -33,6 +33,14 @@ function fechaHora(valor) {
     return Number.isNaN(fecha.getTime()) ? "—" : fecha.toLocaleString("es-PE", {timeZone: "America/Lima"});
 }
 
+const relacionesEntregaCobranza = {"ESPOSO/A": "Esposo/a", "HIJO/A": "Hijo/a", "FAMILIAR": "Familiar", "VECINO/A": "Vecino/a", "EMPLEADO": "Empleado", "OTRO": "Otro"};
+function relacionEntregaCobranza(valor) { return relacionesEntregaCobranza[valor] || (valor ? `${String(valor).charAt(0)}${String(valor).slice(1).toLowerCase()}` : "—"); }
+
+function textoReceptorCobranza(receptor) {
+    if (!receptor || receptor.es_cliente) return "el propio cliente";
+    return [receptor.nombre, relacionEntregaCobranza(receptor.relacion), receptor.dni].filter(Boolean).join(" · ") || "—";
+}
+
 async function mensajeError(respuesta, defecto) {
     try {
         const datos = await respuesta.json();
@@ -257,7 +265,17 @@ async function abrirDetalle(cuentaId) {
         const lineas = document.createElement("div");
         (datos.pedido?.lineas || []).forEach((linea) => lineas.append(filaDato(`${linea.producto} · ${linea.presentacion}`, `${linea.cantidad} · ${dinero(linea.subtotal)}`)));
         contenido.appendChild(lineas);
-        if (datos.entrega) contenido.append(filaDato("Entrega", `${fechaHora(datos.entrega.fecha)} · rechazado ${datos.entrega.cantidad_rechazada_base || 0} base`));
+        if (datos.entrega) {
+            const entrega = document.createElement("div");
+            entrega.className = "border rounded p-3 mt-3";
+            entrega.append(
+                filaDato("Entrega", fechaHora(datos.entrega.fecha)),
+                filaDato("Repartidor", datos.entrega.repartidor?.nombre),
+                filaDato("Recibió", textoReceptorCobranza(datos.entrega.receptor)),
+                filaDato("Rechazado", `${datos.entrega.cantidad_rechazada_base || 0} base`),
+            );
+            contenido.appendChild(entrega);
+        }
         const pagosTitulo = document.createElement("h3"); pagosTitulo.className = "h6 mt-4"; pagosTitulo.textContent = "Pagos"; contenido.appendChild(pagosTitulo);
         const pagos = document.createElement("div");
         (datos.pagos || []).forEach((pago) => {

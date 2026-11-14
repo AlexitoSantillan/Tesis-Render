@@ -140,7 +140,7 @@
       <div id="entregas-panel-detalle" class="d-none">
         <div class="d-flex justify-content-end gap-2 mb-3 reportes-descargas"><button type="button" class="btn btn-outline-primary btn-sm" data-export-slug="entregas" data-export-formato="xlsx">Excel</button><button type="button" class="btn btn-outline-primary btn-sm" data-export-slug="entregas" data-export-formato="csv">CSV</button><button type="button" class="btn btn-outline-primary btn-sm" data-export-slug="entregas" data-export-formato="pdf">PDF</button></div>
         <div id="entregas-detalle-vacio" class="alert alert-light border d-none">No hay entregas para los filtros seleccionados.</div>
-        <div class="table-responsive"><table class="table table-hover align-middle reportes-tabla"><thead><tr><th>Fecha</th><th>Pedido</th><th>Cliente</th><th>Vendedor</th><th>Repartidor</th><th>Estado</th><th>Total pedido</th><th>Total entregado</th><th>Rechazo</th><th>Devolución</th></tr></thead><tbody id="entregas-detalle-cuerpo"></tbody></table></div>
+        <div class="table-responsive"><table class="table table-hover align-middle reportes-tabla"><thead><tr><th>Fecha</th><th>Pedido</th><th>Cliente</th><th>Vendedor</th><th>Repartidor</th><th>Recibió</th><th>Estado</th><th>Total pedido</th><th>Total entregado</th><th>Rechazo</th><th>Devolución</th></tr></thead><tbody id="entregas-detalle-cuerpo"></tbody></table></div>
         <div class="d-flex justify-content-between align-items-center gap-3 flex-wrap"><span id="entregas-detalle-mostrando" class="text-muted small"></span><nav aria-label="Paginación de entregas"><ul id="entregas-detalle-paginacion" class="pagination justify-content-end mb-0"></ul></nav></div>
       </div>
     </div>
@@ -150,5 +150,5 @@
 </section>
 {% endblock %}
 {% block scripts_extra %}
-<script src="{{ url_for('static', filename='js/reportes.js') }}?v=2026110607"></script>
+<script src="{{ url_for('static', filename='js/reportes.js') }}?v=20261110"></script>
 {% endblock %}

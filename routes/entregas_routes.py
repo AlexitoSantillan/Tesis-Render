@@ -10,6 +10,8 @@ import psycopg2
 from flask import Blueprint, current_app, jsonify, request, send_file
 
 from database import get_connection
+from utils.entrega import fecha_lima_iso, usuario_puede_ver_entrega
+from utils.privacidad import enmascarar_dni
 from utils.decorators import requiere_rol, requiere_token
 
 
@@ -82,8 +84,8 @@ def serializar_entrega(fila):
     return {
         "id": fila[0], "pedido_id": fila[1], "repartidor_id": fila[2],
         "estado": fila[3], "motivo_codigo": fila[4],
-        "inicio_reparto_en": fila[5].isoformat() if fila[5] else None,
-        "fecha_hora_entrega": fila[6].isoformat() if fila[6] else None,
+        "inicio_reparto_en": fecha_lima_iso(fila[5]),
+        "fecha_hora_entrega": fecha_lima_iso(fila[6]),
         "saldo_al_firmar": float(fila[7] or 0),
     }
 
@@ -527,7 +529,7 @@ def puede_ver_entrega(cursor, entrega_id, usuario_id, rol):
     cursor.execute("SELECT e.repartidor_id,p.vendedor_id FROM entregas e JOIN pedidos p ON p.id=e.pedido_id WHERE e.id=%s",(entrega_id,))
     fila=cursor.fetchone()
     if not fila: return None
-    if rol in ROLES_GESTION or usuario_id in fila: return fila
+    if usuario_puede_ver_entrega(rol, usuario_id, fila[1], fila[0]): return fila
     return False
 
 
@@ -582,10 +584,11 @@ def obtener_entrega(entrega_id):
                        e.receptor_nombre, e.receptor_dni, e.receptor_relacion,
                        p.condicion_pago, p.total, p.vendedor_id, v.nombre,
                        c.nombre_negocio, c.representante, c.telefono, c.direccion,
-                       c.latitud, c.longitud, c.ruta
+                       c.latitud, c.longitud, c.ruta, r.nombre
                 FROM entregas e
                 JOIN pedidos p ON p.id = e.pedido_id
                 JOIN usuarios v ON v.id = p.vendedor_id
+                LEFT JOIN usuarios r ON r.id = e.repartidor_id
                 JOIN clientes c ON c.id = p.cliente_id
                 WHERE e.id = %s
                 """,
@@ -593,11 +596,13 @@ def obtener_entrega(entrega_id):
             )
             fila = cursor.fetchone()
             respuesta = serializar_entrega(fila[:8])
+            dni = None if fila[11] else (fila[13] if rol in ROLES_GESTION else enmascarar_dni(fila[13]))
             respuesta.update({
                 "tiene_foto": bool(fila[8]),
                 "tiene_firma": bool(fila[9]),
                 "firma_hash_corto": fila[10][:12] if fila[10] else None,
-                "receptor": {"es_cliente": fila[11], "nombre": fila[12], "dni": fila[13], "relacion": fila[14]},
+                "receptor": {"es_cliente": fila[11], "nombre": None if fila[11] else fila[12], "dni": dni, "relacion": None if fila[11] else fila[14]},
+                "repartidor": {"id": fila[2], "nombre": fila[26]},
                 "condicion_pago": fila[15],
                 "total": float(fila[16]),
                 "vendedor_id": fila[17],
@@ -657,7 +662,7 @@ def obtener_entrega(entrega_id):
                         "subtotal": float(linea[14]),
                         "presentaciones_rechazables": presentaciones_rechazables(cursor, linea[2], cache_presentaciones),
                     })
-            cursor.execute("SELECT id,monto,metodo,comprobante_url,estado_verificacion FROM pagos WHERE entrega_id=%s ORDER BY id",(entrega_id,)); respuesta["pagos"]=[{"id":x[0],"monto":float(x[1]),"metodo":x[2],"tiene_comprobante":bool(x[3]),"estado_verificacion":x[4]} for x in cursor.fetchall()]
+            cursor.execute("SELECT id,monto,metodo,comprobante_url,estado_verificacion,contexto,registrado_en FROM pagos WHERE entrega_id=%s ORDER BY id",(entrega_id,)); respuesta["pagos"]=[{"id":x[0],"monto":float(x[1]),"metodo":x[2],"tiene_comprobante":bool(x[3]),"estado_verificacion":x[4],"contexto":x[5],"registrado_en":fecha_lima_iso(x[6])} for x in cursor.fetchall()]
             cursor.execute("SELECT id,monto_original,saldo,fecha_vencimiento,estado FROM cuentas_por_cobrar WHERE entrega_id=%s",(entrega_id,)); cxc=cursor.fetchone(); respuesta["cuenta_por_cobrar"]={"id":cxc[0],"monto_original":float(cxc[1]),"saldo":float(cxc[2]),"fecha_vencimiento":cxc[3].isoformat(),"estado":cxc[4]} if cxc else None
     except (ConnectionError,psycopg2.Error): return error_bd("Error al consultar la entrega")
     finally:

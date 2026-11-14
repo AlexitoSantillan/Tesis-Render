@@ -10,6 +10,8 @@ from flask import Blueprint, current_app, jsonify, request, send_file
 from database import get_connection
 from routes.entregas_routes import borrar_archivos, detectar_imagen, guardar_imagen
 from utils.decorators import requiere_rol, requiere_token
+from utils.entrega import fecha_lima_iso
+from utils.privacidad import enmascarar_dni
 from utils.sql_errors import estado_error_sql
 from utils.tiempo import ahora_lima
 
@@ -383,7 +385,9 @@ def detalle_deuda(cuenta_id):
             cursor.execute(
                 """
                 SELECT e.id,e.fecha_hora_entrega,e.repartidor_id,u.nombre,
-                       COALESCE(SUM(ed.cantidad_rechazada_base),0)
+                       COALESCE(SUM(ed.cantidad_rechazada_base),0),
+                       e.receptor_es_cliente,e.receptor_nombre,e.receptor_dni,
+                       e.receptor_relacion
                 FROM entregas e LEFT JOIN usuarios u ON u.id=e.repartidor_id
                 LEFT JOIN entrega_detalles ed ON ed.entrega_id=e.id
                 WHERE e.id=%s GROUP BY e.id,u.nombre
@@ -415,7 +419,22 @@ def detalle_deuda(cuenta_id):
                         for r in order_lines
                     ],
                 },
-                "entrega": ({"id": delivery[0], "fecha": delivery[1].isoformat() if delivery[1] else None, "repartidor": {"id": delivery[2], "nombre": delivery[3]} if delivery[2] else None, "cantidad_rechazada_base": delivery[4]} if delivery else None),
+                "entrega": ({
+                    "id": delivery[0],
+                    "fecha": fecha_lima_iso(delivery[1]),
+                    "repartidor": {"id": delivery[2], "nombre": delivery[3]} if delivery[2] else None,
+                    "cantidad_rechazada_base": delivery[4],
+                    "receptor": {
+                        "es_cliente": delivery[5],
+                        "nombre": None if delivery[5] else delivery[6],
+                        "relacion": None if delivery[5] else delivery[8],
+                        "dni": None if delivery[5] else (
+                            delivery[7]
+                            if rol in ROLES_GESTION
+                            else enmascarar_dni(delivery[7])
+                        ),
+                    },
+                } if delivery else None),
                 "pagos": pagos,
                     "adelanto": float(cuenta[13] or 0),
                     "cobrado": float(cuenta[14] or 0),
