@@ -43,6 +43,7 @@ _COLUMNAS_EXPORT = {
     "cobranza_cobros": [("Fecha", "fecha", "fecha"), ("Cliente", "cliente.nombre_negocio", "texto"), ("Vendedor", "vendedor.nombre", "texto"), ("Pedido", "pedido_id", "entero"), ("Monto", "monto", "importe"), ("Método", "metodo", "texto"), ("Contexto", "contexto", "texto"), ("Estado de verificación", "estado_verificacion", "texto")],
     "entregas_por_repartidor": [("Repartidor", "repartidor.nombre", "texto"), ("Asignadas", "entregas_asignadas", "entero"), ("Entregadas", "entregadas", "entero"), ("No entregadas", "no_entregadas", "entero"), ("Pendientes", "pendientes", "entero"), ("Tasa sobre resueltas (%)", "tasa_entregas_exitosas", "decimal"), ("Total entregado", "total_entregado", "importe"), ("Cobrado contado", "cobrado_contado", "importe"), ("Crédito generado", "credito_generado", "importe")],
     "entregas": [("Fecha", "fecha", "fecha"), ("Pedido", "pedido_id", "entero"), ("Cliente", "cliente.nombre_negocio", "texto"), ("Vendedor", "vendedor.nombre", "texto"), ("Repartidor", "repartidor.nombre", "texto"), ("Estado", "estado", "texto"), ("Motivo", "motivo", "texto"), ("Receptor", "recibio", "texto"), ("Nombre del receptor", "receptor_nombre", "texto"), ("Relación del receptor", "receptor_relacion", "texto"), ("Total pedido", "total_pedido", "importe"), ("Total entregado", "total_entregado", "importe"), ("Rechazo comercial", "cantidad_rechazada", "texto"), ("Saldo al firmar", "saldo_al_firmar", "importe"), ("Devolución", "devolucion", "texto")],
+    "visitas": [("Fecha y hora", "fecha_hora", "fecha"), ("Vendedor", "vendedor.nombre", "texto"), ("Cliente", "cliente.nombre_negocio", "texto"), ("Tipo", "tipo", "texto"), ("Permanencia (segundos)", "permanencia_segundos", "entero"), ("Terminó en pedido", "termino_en_pedido", "texto")],
 }
 
 
@@ -1011,3 +1012,166 @@ def reporte_entregas():
     if exportado is not None:
         return exportado
     return _respuesta_paginada(payload,total,filtros)
+
+
+@reportes_bp.get("/api/reportes/visitas")
+@requiere_token
+@requiere_rol("GERENTE", "ADMIN")
+def reporte_visitas():
+    """Reporte de visitas, separado de la pantalla operativa de seguimiento.
+
+    ``PEDIDO`` identifica visitas creadas junto con un pedido. ``PERMANENCIA``
+    identifica una visita declarada cuya permanencia fue verificada y alcanzó
+    los minutos configurados. Las demás visitas declaradas quedan como
+    ``DECLARADA`` para no presentar como permanencia una visita sin evidencia.
+    """
+    formato, error_respuesta, error_status = _formato_o_error()
+    if error_respuesta:
+        return error_respuesta, error_status
+    filtros, error = _parsear_rango_reportes()
+    if error:
+        return _mensaje_error(400, error)
+
+    tipo = request.args.get("tipo", request.args.get("tipo_visita", "")).strip().upper()
+    if tipo not in {"", "PEDIDO", "PERMANENCIA", "DECLARADA"}:
+        return _mensaje_error(400, "tipo debe ser PEDIDO, PERMANENCIA o DECLARADA")
+    filtros["tipo"] = tipo or None
+    _limite_exportacion(filtros, formato)
+
+    condiciones = []
+    params = []
+    if filtros["desde"]:
+        condiciones.append("v.fecha >= %s")
+        params.append(filtros["desde"])
+    if filtros["hasta"]:
+        condiciones.append("v.fecha <= %s")
+        params.append(filtros["hasta"])
+    if filtros["vendedor_id"] is not None:
+        condiciones.append("v.vendedor_id = %s")
+        params.append(filtros["vendedor_id"])
+    where = " AND ".join(condiciones) or "TRUE"
+    if tipo:
+        condiciones_tipo = " WHERE tipo = %s"
+        params_tipo = [tipo]
+    else:
+        condiciones_tipo = ""
+        params_tipo = []
+
+    cte = f"""
+        WITH configuracion AS (
+            SELECT COALESCE((
+                SELECT minutos_permanencia * 60
+                FROM parametros_monitoreo
+                WHERE id = 1
+            ), 180) AS segundos_minimos
+        ), visitas_base AS (
+            SELECT v.id AS visita_id,
+                   COALESCE(
+                       v.registrado_en,
+                       ((v.fecha + COALESCE(v.hora_inicio, TIME '00:00:00'))
+                         AT TIME ZONE 'America/Lima')
+                   ) AS fecha_hora,
+                   v.vendedor_id,
+                   u.nombre AS vendedor_nombre,
+                   v.cliente_id,
+                   c.nombre_negocio AS cliente_nombre,
+                   v.origen,
+                   v.resultado,
+                   v.pedido_id,
+                   v.permanencia_segundos,
+                   CASE
+                       WHEN v.origen = 'PEDIDO' THEN 'PEDIDO'
+                       WHEN v.verificacion_gps = 'VERIFICADA'
+                            AND v.permanencia_segundos >= configuracion.segundos_minimos
+                           THEN 'PERMANENCIA'
+                       ELSE 'DECLARADA'
+                   END AS tipo,
+                   (v.pedido_id IS NOT NULL OR v.resultado = 'CON_PEDIDO') AS termino_en_pedido
+            FROM visitas v
+            JOIN usuarios u ON u.id = v.vendedor_id
+            JOIN clientes c ON c.id = v.cliente_id
+            CROSS JOIN configuracion
+            WHERE {where}
+        ), filtradas AS (
+            SELECT * FROM visitas_base{condiciones_tipo}
+        )
+    """
+    conteo_params = [*params, *params_tipo]
+    conn = None
+    try:
+        conn = get_connection()
+        with conn.cursor() as cursor:
+            cursor.execute(cte + "SELECT COUNT(*) FROM filtradas", conteo_params)
+            total = cursor.fetchone()[0]
+            cursor.execute(
+                cte
+                + """SELECT visita_id, fecha_hora, vendedor_id, vendedor_nombre,
+                           cliente_id, cliente_nombre, tipo, permanencia_segundos,
+                           termino_en_pedido, resultado
+                    FROM filtradas
+                    ORDER BY fecha_hora DESC NULLS LAST, visita_id DESC
+                    LIMIT %s OFFSET %s""",
+                [*conteo_params, filtros["limite"],
+                 (filtros["pagina"] - 1) * filtros["limite"]],
+            )
+            filas = cursor.fetchall()
+            cursor.execute(
+                cte
+                + """SELECT COUNT(*),
+                           COUNT(*) FILTER (WHERE termino_en_pedido),
+                           COUNT(*) FILTER (WHERE NOT termino_en_pedido),
+                           AVG(permanencia_segundos)
+                    FROM filtradas""",
+                conteo_params,
+            )
+            resumen = cursor.fetchone()
+    except (ConnectionError, psycopg2.Error):
+        current_app.logger.exception("Error al generar reporte de visitas")
+        return _mensaje_error(500, "Error interno del servidor")
+    finally:
+        if conn is not None:
+            conn.close()
+
+    def _promedio_segundos(valor):
+        return round(float(valor), 2) if valor is not None else None
+
+    items = [
+        {
+            "visita_id": fila[0],
+            "fecha_hora": _fecha_lima_iso(fila[1]),
+            "vendedor": {"id": fila[2], "nombre": fila[3]},
+            "cliente": {"id": fila[4], "nombre_negocio": fila[5]},
+            "tipo": fila[6],
+            "permanencia_segundos": int(fila[7]) if fila[7] is not None else None,
+            "termino_en_pedido": bool(fila[8]),
+            "resultado": fila[9],
+        }
+        for fila in filas
+    ]
+    filtros_json = {
+        "desde": filtros["desde"].isoformat() if filtros["desde"] else None,
+        "hasta": filtros["hasta"].isoformat() if filtros["hasta"] else None,
+        "vendedor_id": filtros["vendedor_id"],
+        "tipo": filtros["tipo"],
+    }
+    payload = {
+        "items": items,
+        "resumen": {
+            "total_visitas": int(resumen[0] or 0),
+            "con_pedido": int(resumen[1] or 0),
+            "sin_pedido": int(resumen[2] or 0),
+            "permanencia_promedio_segundos": _promedio_segundos(resumen[3]),
+        },
+        "filtros": filtros_json,
+        "paginacion": {
+            "pagina": filtros["pagina"],
+            "limite": filtros["limite"],
+        },
+    }
+    if formato != "json":
+        # Los formatos de descarga no se paginan, pero sí conservan los mismos filtros.
+        payload["items"] = items
+    exportado = _exportar("visitas", "Visitas", formato, payload, total)
+    if exportado is not None:
+        return exportado
+    return _respuesta_paginada(payload, total, filtros)

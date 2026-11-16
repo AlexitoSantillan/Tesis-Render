@@ -37,7 +37,7 @@ _ETIQUETAS_FILTROS = {
     "contexto": "Contexto", "estado_verificacion": "Verificación",
     "repartidor_id": "Repartidor", "dias": "Días", "categoria": "Categoría",
     "q": "Búsqueda", "condicion_pago": "Condición de pago",
-    "tipo_precio": "Tipo de precio", "motivo": "Motivo",
+    "tipo_precio": "Tipo de precio", "motivo": "Motivo", "tipo": "Tipo de visita",
 }
 _ETIQUETAS_RESUMEN = {
     "venta_total": "Venta total", "cantidad_pedidos": "Pedidos",
@@ -55,6 +55,8 @@ _ETIQUETAS_RESUMEN = {
     "total_cobrado_cobranza": "Cobrado en cobranza", "entregas": "Entregas",
     "entregadas": "Entregadas", "no_entregadas": "No entregadas",
     "total_entregado": "Total entregado", "devoluciones_por_recibir": "Devoluciones por recibir",
+    "total_visitas": "Visitas", "con_pedido": "Con pedido", "sin_pedido": "Sin pedido",
+    "permanencia_promedio_segundos": "Permanencia promedio (segundos)",
 }
 _ESTADOS_COLOR = {
     "VENCIDA": "#b42318", "AGOTADO": "#b42318", "VENCIDO": "#b42318",
@@ -150,7 +152,13 @@ def _resumen_tarjetas(resumen, estilos):
         if isinstance(valor, dict):
             continue
         etiqueta = _ETIQUETAS_RESUMEN.get(clave, clave.replace("_", " ").capitalize())
-        mostrado = _importe(valor) if any(palabra in clave for palabra in ("total", "promedio", "deuda", "cobrado", "credito", "contado", "mayor", "menor", "vendido", "entregado", "cajas")) else _texto(valor)
+        es_importe = "segundos" not in clave and any(
+            palabra in clave for palabra in (
+                "total", "promedio", "deuda", "cobrado", "credito", "contado",
+                "mayor", "menor", "vendido", "entregado", "cajas",
+            )
+        )
+        mostrado = _importe(valor) if es_importe else _texto(valor)
         tarjetas.append([Paragraph(f"<b>{_escapar(mostrado)}</b>", estilos["valor"]), Paragraph(_escapar(etiqueta), estilos["etiqueta"])])
     if not tarjetas:
         return None

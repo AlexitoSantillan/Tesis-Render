@@ -56,6 +56,12 @@
   <div class="col-6 col-md-3"><article class="tarjeta-resumen"><span class="tarjeta-resumen-etiqueta">No entregadas</span><strong id="entregas-resumen-no" class="tarjeta-resumen-valor">0</strong></article></div>
   <div class="col-6 col-md-3"><article class="tarjeta-resumen"><span class="tarjeta-resumen-etiqueta">Dev. por recibir</span><strong id="entregas-resumen-devoluciones" class="tarjeta-resumen-valor">0</strong></article></div>
 </div>
+<div id="reportes-resumen-visitas" class="row g-3 mb-4 d-none" aria-live="polite">
+  <div class="col-6 col-md-3"><article class="tarjeta-resumen"><span class="tarjeta-resumen-etiqueta">Visitas</span><strong id="visitas-resumen-total" class="tarjeta-resumen-valor">0</strong></article></div>
+  <div class="col-6 col-md-3"><article class="tarjeta-resumen"><span class="tarjeta-resumen-etiqueta">Con pedido</span><strong id="visitas-resumen-con-pedido" class="tarjeta-resumen-valor">0</strong></article></div>
+  <div class="col-6 col-md-3"><article class="tarjeta-resumen"><span class="tarjeta-resumen-etiqueta">Sin pedido</span><strong id="visitas-resumen-sin-pedido" class="tarjeta-resumen-valor">0</strong></article></div>
+  <div class="col-6 col-md-3"><article class="tarjeta-resumen"><span class="tarjeta-resumen-etiqueta">Permanencia promedio</span><strong id="visitas-resumen-permanencia" class="tarjeta-resumen-valor">0 s</strong></article></div>
+</div>
 
 <section class="card border-0 shadow-sm">
   <div class="card-body">
@@ -64,6 +70,7 @@
         <button id="reporte-tab-ventas" class="btn btn-vino active" type="button" role="tab" aria-selected="true">Ventas</button>
         <button id="reporte-tab-productos" class="btn btn-outline-secondary" type="button" role="tab" aria-selected="false">Por producto</button>
         <button id="reporte-tab-vendedores" class="btn btn-outline-secondary" type="button" role="tab" aria-selected="false">Por vendedor</button>
+        <button id="reporte-tab-visitas" class="btn btn-outline-secondary" type="button" role="tab" aria-selected="false">Visitas</button>
       </div>
       <span id="reportes-cargando" class="text-muted d-none" role="status">Cargando reporte...</span>
     </div>
@@ -88,6 +95,28 @@
       <div class="d-flex justify-content-end gap-2 mb-3 reportes-descargas"><button type="button" class="btn btn-outline-primary btn-sm" data-export-slug="ventas-por-vendedor" data-export-formato="xlsx">Excel</button><button type="button" class="btn btn-outline-primary btn-sm" data-export-slug="ventas-por-vendedor" data-export-formato="csv">CSV</button><button type="button" class="btn btn-outline-primary btn-sm" data-export-slug="ventas-por-vendedor" data-export-formato="pdf">PDF</button></div>
       <div id="reporte-vendedores-vacio" class="alert alert-light border d-none">No hay vendedores con ventas para los filtros seleccionados.</div>
       <div class="table-responsive"><table class="table table-hover align-middle reportes-tabla"><thead><tr><th>Vendedor</th><th>Pedidos</th><th>Clientes</th><th>Total vendido</th><th>Promedio</th><th>Contado</th><th>Crédito</th></tr></thead><tbody id="reporte-vendedores-cuerpo"></tbody></table></div>
+    </div>
+
+    <div id="reporte-panel-visitas" class="d-none" role="tabpanel">
+      <div class="d-flex flex-wrap justify-content-between align-items-end gap-3 mb-3">
+        <div>
+          <label for="visitas-tipo" class="form-label mb-1">Tipo de visita</label>
+          <select id="visitas-tipo" class="form-select form-select-sm">
+            <option value="">Todas</option>
+            <option value="PEDIDO">Por pedido</option>
+            <option value="PERMANENCIA">Por permanencia verificada</option>
+            <option value="DECLARADA">Declaradas sin permanencia verificada</option>
+          </select>
+        </div>
+        <div class="d-flex justify-content-end gap-2 reportes-descargas">
+          <button type="button" class="btn btn-outline-primary btn-sm" data-export-slug="visitas" data-export-formato="xlsx">Excel</button>
+          <button type="button" class="btn btn-outline-primary btn-sm" data-export-slug="visitas" data-export-formato="csv">CSV</button>
+          <button type="button" class="btn btn-outline-primary btn-sm" data-export-slug="visitas" data-export-formato="pdf">PDF</button>
+        </div>
+      </div>
+      <div id="visitas-vacio" class="alert alert-light border d-none">No hay visitas para los filtros seleccionados.</div>
+      <div class="table-responsive"><table class="table table-hover align-middle reportes-tabla"><thead><tr><th>Fecha y hora</th><th>Vendedor</th><th>Cliente</th><th>Tipo</th><th>Permanencia</th><th>Terminó en pedido</th></tr></thead><tbody id="visitas-cuerpo"></tbody></table></div>
+      <div class="d-flex justify-content-between align-items-center gap-3 flex-wrap"><span id="visitas-mostrando" class="text-muted small"></span><nav aria-label="Paginación de visitas"><ul id="visitas-paginacion" class="pagination justify-content-end mb-0"></ul></nav></div>
     </div>
 
     <div id="reporte-panel-stock" class="d-none" role="tabpanel">
@@ -150,5 +179,5 @@
 </section>
 {% endblock %}
 {% block scripts_extra %}
-<script src="{{ url_for('static', filename='js/reportes.js') }}?v=20261110"></script>
+<script src="{{ url_for('static', filename='js/reportes.js') }}?v=20261115"></script>
 {% endblock %}
