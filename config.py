@@ -8,6 +8,9 @@ from dotenv import load_dotenv
 # Carga las variables definidas en el archivo .env de la raiz del proyecto.
 load_dotenv()
 
+VERSION_SISTEMA = "1.0.0"
+DESARROLLADOR_SISTEMA = "Alex Santillan"
+
 
 class Config:
     """Valores de configuracion obtenidos desde las variables de entorno."""

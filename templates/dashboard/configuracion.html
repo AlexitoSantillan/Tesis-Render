@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+
+{% block titulo %}Configuración | Albeyro{% endblock %}
+
+{% block contenido %}
+<div id="cfg-app" class="cfg-contenedor" data-rol="{{ dashboard_rol }}">
+    <header class="cfg-encabezado">
+        <div>
+            <p class="text-uppercase text-teal fw-semibold small mb-1">Cuenta</p>
+            <h1 class="h3 mb-1">Configuración</h1>
+            <p class="text-muted mb-0">Administra tus datos, seguridad y ayuda del sistema.</p>
+        </div>
+    </header>
+
+    <div id="cfg-mensaje" class="alert d-none" role="status" aria-live="polite"></div>
+    <div class="cfg-layout">
+        <nav class="cfg-navegacion" aria-label="Secciones de configuración">
+            <button class="cfg-nav-btn active" type="button" data-cfg-tab="perfil">Mi perfil</button>
+            <button class="cfg-nav-btn" type="button" data-cfg-tab="seguridad">Seguridad</button>
+            <button class="cfg-nav-btn" type="button" data-cfg-tab="sistema">Información del sistema</button>
+            <button class="cfg-nav-btn" type="button" data-cfg-tab="ayuda">Ayuda y soporte</button>
+            <button class="cfg-nav-btn" type="button" data-cfg-tab="legal">Legal y privacidad</button>
+        </nav>
+
+        <div class="cfg-contenido">
+            <section class="cfg-panel" data-cfg-panel="perfil" role="tabpanel">
+                <div class="cfg-panel-encabezado">
+                    <div><h2>Mi perfil</h2><p>Actualiza tu foto y teléfono de contacto.</p></div>
+                </div>
+                <div class="cfg-perfil-grid">
+                    <div class="cfg-foto-columna">
+                        <div class="cfg-foto-marco">
+                            <img id="cfg-foto-preview" class="cfg-foto-preview d-none" alt="Vista previa de la foto de perfil">
+                            <span id="cfg-foto-iniciales" class="cfg-foto-iniciales">—</span>
+                        </div>
+                        <p class="small text-muted mb-3">JPG, PNG o WEBP. Máximo 2 MB.</p>
+                        <div class="d-flex flex-wrap gap-2">
+                            <label class="btn btn-primary mb-0" for="cfg-foto-archivo">Subir foto</label>
+                            <input id="cfg-foto-archivo" class="visually-hidden" type="file" accept="image/jpeg,image/png,image/webp">
+                            <button id="cfg-btn-quitar-foto" class="btn btn-outline-danger" type="button">Quitar foto</button>
+                        </div>
+                        <p id="cfg-foto-error" class="cfg-error-text d-none" role="alert"></p>
+                    </div>
+                    <form id="cfg-form-perfil" class="cfg-formulario">
+                        <div class="cfg-cargando d-none" id="cfg-perfil-cargando" role="status">Cargando perfil...</div>
+                        <div class="mb-3"><label class="form-label" for="cfg-nombre">Nombre</label><input id="cfg-nombre" class="form-control" readonly></div>
+                        <div class="mb-3"><label class="form-label" for="cfg-usuario">Usuario</label><input id="cfg-usuario" class="form-control" readonly></div>
+                        <div class="mb-3"><label class="form-label" for="cfg-rol">Rol</label><input id="cfg-rol" class="form-control" readonly></div>
+                        <div class="mb-3"><label class="form-label" for="cfg-telefono">Teléfono</label><input id="cfg-telefono" class="form-control" maxlength="20" inputmode="tel" autocomplete="tel"><div class="form-text">De 6 a 20 caracteres: dígitos, + y espacios.</div><p id="cfg-telefono-error" class="cfg-error-text d-none" role="alert"></p></div>
+                        <button id="cfg-btn-guardar-perfil" class="btn btn-primary" type="submit">Guardar</button>
+                    </form>
+                </div>
+            </section>
+
+            <section class="cfg-panel d-none" data-cfg-panel="seguridad" role="tabpanel">
+                <div class="cfg-panel-encabezado"><div><h2>Seguridad</h2><p>Cambia tu contraseña y revisa la actividad reciente.</p></div></div>
+                <form id="cfg-form-password" class="cfg-formulario cfg-formulario-seguridad" novalidate>
+                    <div id="cfg-password-error" class="alert alert-danger d-none" role="alert"></div>
+                    <div class="cfg-password-campo"><label class="form-label" for="cfg-password-actual">Contraseña actual</label><div class="input-group"><input id="cfg-password-actual" class="form-control" type="password" autocomplete="current-password" required><button class="btn btn-outline-secondary cfg-toggle-password" type="button" data-cfg-password="cfg-password-actual" aria-label="Mostrar contraseña">Mostrar</button></div></div>
+                    <div class="cfg-password-campo"><label class="form-label" for="cfg-password-nueva">Nueva contraseña</label><div class="input-group"><input id="cfg-password-nueva" class="form-control" type="password" autocomplete="new-password" required><button class="btn btn-outline-secondary cfg-toggle-password" type="button" data-cfg-password="cfg-password-nueva" aria-label="Mostrar contraseña">Mostrar</button></div></div>
+                    <div class="cfg-password-campo"><label class="form-label" for="cfg-password-confirmacion">Confirmación</label><div class="input-group"><input id="cfg-password-confirmacion" class="form-control" type="password" autocomplete="new-password" required><button class="btn btn-outline-secondary cfg-toggle-password" type="button" data-cfg-password="cfg-password-confirmacion" aria-label="Mostrar contraseña">Mostrar</button></div></div>
+                    <ul class="cfg-requisitos" aria-label="Requisitos de contraseña"><li id="cfg-req-longitud">Mínimo 8 caracteres</li><li id="cfg-req-letra">Al menos una letra</li><li id="cfg-req-numero">Al menos un número</li><li id="cfg-req-coincide">La confirmación coincide</li></ul>
+                    <button id="cfg-btn-guardar-password" class="btn btn-primary" type="submit">Cambiar contraseña</button>
+                </form>
+                <div class="cfg-datos-seguridad"><div><span>Último inicio de sesión</span><strong id="cfg-ultimo-login">—</strong></div><div><span>Último cambio de contraseña</span><strong id="cfg-password-cambiado">—</strong></div></div>
+                <button id="cfg-btn-cerrar-sesion" class="btn btn-outline-danger mt-4" type="button">Cerrar sesión</button>
+            </section>
+
+            <section class="cfg-panel d-none" data-cfg-panel="sistema" role="tabpanel">
+                <div class="cfg-panel-encabezado"><div><h2>Información del sistema</h2><p>Datos generales del servicio y estado de la conexión.</p></div><button id="cfg-btn-actualizar-sistema" class="btn btn-outline-primary" type="button">Actualizar</button></div>
+                <div id="cfg-sistema-cargando" class="cfg-cargando d-none" role="status">Consultando información...</div>
+                <dl class="cfg-info-grid"><div><dt>Versión</dt><dd id="cfg-sistema-version">—</dd></div><div id="cfg-sistema-desarrollador-linea" hidden><dt>Desarrollado por</dt><dd id="cfg-sistema-desarrollador">—</dd></div><div><dt>Sistema</dt><dd id="cfg-sistema-nombre">—</dd></div><div><dt>Empresa</dt><dd id="cfg-sistema-empresa">—</dd></div><div><dt>Hora del servidor</dt><dd id="cfg-sistema-hora">—</dd></div><div><dt>Zona horaria</dt><dd id="cfg-sistema-zona">—</dd></div><div><dt>Base de datos</dt><dd><span id="cfg-sistema-bd" class="cfg-estado-bd">—</span></dd></div></dl>
+            </section>
+
+            <section class="cfg-panel d-none" data-cfg-panel="ayuda" role="tabpanel">
+                <div class="cfg-panel-encabezado"><div><h2>Ayuda y soporte</h2><p>Guía rápida para mantener tu cuenta protegida.</p></div></div>
+                <div class="cfg-ayuda-contacto"><h3>Contacto de soporte</h3><p class="mb-0">Teléfono: <strong id="cfg-soporte-telefono">[NO REGISTRADO]</strong></p><p class="mb-0">Correo: <strong id="cfg-soporte-correo">[NO REGISTRADO]</strong></p><p id="cfg-ayuda-desarrollador-linea" class="mb-0" hidden>Desarrollador: <strong id="cfg-ayuda-desarrollador"></strong></p></div>
+                <div class="cfg-guia"><h3>Guía breve</h3><ol><li>Para cambiar la contraseña, abre <strong>Seguridad</strong>, completa los tres campos y guarda.</li><li>En <strong>Mi perfil</strong>, selecciona una foto válida de hasta 2 MB y espera el mensaje de confirmación.</li><li>Si la cuenta se bloquea por intentos fallidos, espera el tiempo indicado y vuelve a intentarlo. Si persiste, contacta al administrador.</li></ol></div>
+            </section>
+
+            <section class="cfg-panel d-none" data-cfg-panel="legal" role="tabpanel">
+                <div class="cfg-panel-encabezado"><div><h2>Legal y privacidad</h2><p>Versión informativa.</p></div></div>
+                <div class="cfg-legal"><h3>Tratamiento de datos personales</h3><p>El sistema puede tratar datos necesarios para la operación de Confitería Albeyro, como nombres, DNI de clientes, fotos de perfil, datos faciales utilizados para asistencia y ubicación de vendedores durante el horario de trabajo.</p><p>La finalidad es gestionar pedidos, entregas, cobranzas, asistencia y seguridad de las cuentas. El acceso se restringe según el rol y las ubicaciones se conservan por un tiempo limitado conforme a la configuración del sistema.</p><p>Las personas titulares pueden solicitar información, actualización, oposición o los demás derechos que correspondan según la normativa aplicable, incluida la Ley N.° 29733 de Protección de Datos Personales del Perú.</p><p class="small text-muted mb-0">Este texto es una versión informativa y debe validarse con la política oficial de la empresa y asesoría legal.</p></div>
+            </section>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts_extra %}
+<script src="{{ url_for('static', filename='js/configuracion.js') }}?v=2026111501"></script>
+{% endblock %}

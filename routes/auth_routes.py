@@ -5,6 +5,7 @@ from flask import Blueprint, current_app, jsonify, request
 
 from database import get_connection
 from utils.auth_utils import generar_token, verificar_password
+from utils.tiempo import ahora_lima
 
 
 auth_bp = Blueprint("auth", __name__)
@@ -56,6 +57,24 @@ def login():
     ) = fila_usuario
     if not activo or not verificar_password(password, password_hash):
         return jsonify({"mensaje": "Usuario o contraseña incorrectos"}), 401
+
+    conexion = None
+    try:
+        conexion = get_connection()
+        with conexion.cursor() as cursor:
+            cursor.execute(
+                "UPDATE usuarios SET ultimo_login_en = %s WHERE id = %s",
+                (ahora_lima(), usuario_id),
+            )
+        conexion.commit()
+    except (ConnectionError, psycopg2.Error):
+        if conexion is not None:
+            conexion.rollback()
+        current_app.logger.exception("No se pudo registrar la fecha del último acceso")
+        return jsonify({"mensaje": "Error interno del servidor"}), 500
+    finally:
+        if conexion is not None:
+            conexion.close()
 
     token = generar_token(usuario_id, rol)
     return jsonify(

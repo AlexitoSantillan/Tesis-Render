@@ -14,6 +14,7 @@ ROLES_DASHBOARD_COMPLETO = {"GERENTE", "ADMIN"}
 ROLES_DASHBOARD_PRODUCTOS = {"GERENTE", "ADMIN", "SECRETARIA"}
 ROLES_DASHBOARD_ASISTENCIA = {"GERENTE", "ADMIN", "SECRETARIA"}
 ROLES_DASHBOARD_PROVEEDORES = {"GERENTE", "ADMIN", "SECRETARIA"}
+ROLES_DASHBOARD_CONFIGURACION = {"GERENTE", "ADMIN", "SECRETARIA"}
 
 
 def obtener_payload_dashboard():
@@ -165,3 +166,10 @@ def proveedores():
 def asistencia():
     """Muestra la administración de la ventana diaria de asistencia."""
     return render_template("dashboard/asistencia.html")
+
+
+@dashboard_bp.get("/dashboard/configuracion")
+@requiere_rol_dashboard(*ROLES_DASHBOARD_CONFIGURACION)
+def configuracion():
+    """Muestra la configuración de la cuenta del usuario autenticado."""
+    return render_template("dashboard/configuracion.html")

@@ -8,6 +8,7 @@ from routes.asistencia_routes import asistencia_bp
 from routes.asistente_routes import asistente_bp
 from routes.clientes_routes import clientes_bp
 from routes.cobranzas_routes import cobranzas_bp
+from routes.cuenta_routes import cuenta_bp
 from routes.dashboard_routes import dashboard_bp
 from routes.dashboard_resumen_routes import dashboard_resumen_bp
 from routes.ingresos_routes import ingresos_bp
@@ -33,6 +34,7 @@ app.register_blueprint(asistencia_bp)
 app.register_blueprint(asistente_bp)
 app.register_blueprint(clientes_bp)
 app.register_blueprint(cobranzas_bp)
+app.register_blueprint(cuenta_bp)
 app.register_blueprint(dashboard_bp)
 app.register_blueprint(dashboard_resumen_bp)
 app.register_blueprint(ingresos_bp)

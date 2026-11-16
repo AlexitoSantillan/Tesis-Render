@@ -38,7 +38,7 @@
             </a>
             <div class="collapse {% if en_reportes %}show{% endif %} ms-2" id="submenu-reportes">
                 {% for seccion, etiqueta in [('ventas', 'Ventas'), ('stock', 'Stock'), ('cobranza', 'Cobranza'), ('entregas', 'Entregas'), ('visitas', 'Visitas'), ('asistencia', 'Asistencia')] %}
-                <a class="nav-link nav-link-sub {% if (seccion == 'visitas' and request.endpoint == 'dashboard.visitas') or (seccion != 'visitas' and en_reportes and request.args.get('seccion', 'ventas') == seccion) %}active{% endif %}" href="{{ url_for('dashboard.visitas') if seccion == 'visitas' else url_for('dashboard.reportes', seccion=seccion) }}">{{ etiqueta }}</a>
+                <a class="nav-link nav-link-sub {% if en_reportes and request.args.get('seccion', 'ventas') == seccion %}active{% endif %}" href="{{ url_for('dashboard.reportes', seccion=seccion) }}">{{ etiqueta }}</a>
                 {% endfor %}
             </div>
             {% endif %}
@@ -52,6 +52,15 @@
         <header class="topbar">
             <span class="nombre-sistema">Sistema Inteligente Albeyro</span>
             <div class="d-flex align-items-center gap-3">
+                {% if dashboard_rol in ['GERENTE', 'ADMIN', 'SECRETARIA'] %}
+                <a id="enlace-configuracion" class="cfg-topbar-enlace {% if request.endpoint == 'dashboard.configuracion' %}active{% endif %}" href="{{ url_for('dashboard.configuracion') }}" aria-label="Configuración" title="Configuración">
+                    Configuración
+                </a>
+                <span class="cfg-topbar-identidad" aria-label="Perfil del usuario">
+                    <img id="foto-usuario-topbar" class="cfg-topbar-foto d-none" alt="Foto de perfil">
+                    <span id="iniciales-usuario-topbar" class="cfg-topbar-iniciales" aria-hidden="true"></span>
+                </span>
+                {% endif %}
                 <span id="nombre-usuario-topbar" class="nombre-usuario"></span>
                 <button id="btn-logout" class="btn btn-sm btn-outline-light" type="button">
                     Cerrar sesión
@@ -96,6 +105,9 @@
 
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
     <script src="{{ url_for('static', filename='js/auth.js') }}"></script>
+    {% if dashboard_rol in ['GERENTE', 'ADMIN', 'SECRETARIA'] %}
+    <script src="{{ url_for('static', filename='js/cuenta_topbar.js') }}?v=2026111501"></script>
+    {% endif %}
     {% if dashboard_rol in ['GERENTE', 'ADMIN'] %}
     <script src="{{ url_for('static', filename='js/asistente.js') }}"></script>
     {% endif %}
