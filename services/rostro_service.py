@@ -35,9 +35,14 @@ class RostroError(ValueError):
         self.detalles = detalles or {}
 
 
-def umbral_nitidez():
-    """Umbral de nitidez sobre el recorte facial redimensionado."""
-    return float(os.getenv("FACE_NITIDEZ_MIN", "50"))
+def umbral_nitidez(pose=None):
+    """Umbral sobre el recorte facial fijo, con tolerancia para perfiles."""
+    base = float(os.getenv("FACE_NITIDEZ_MIN", "50"))
+    if pose == "FRENTE":
+        return float(os.getenv("FACE_NITIDEZ_MIN_FRENTE", "70"))
+    if pose in {"IZQUIERDA", "DERECHA"}:
+        return float(os.getenv("FACE_NITIDEZ_MIN_LATERAL", "45"))
+    return base
 
 
 def _directorio_modelos():
@@ -101,8 +106,9 @@ def _cargar_modelos():
         _verificar_modelo(yunet, hashes[MODELO_YUNET])
         _verificar_modelo(sface, hashes[MODELO_SFACE])
         try:
+            detector_umbral = float(os.getenv("FACE_DETECTOR_SCORE_MIN", "0.80"))
             detector = cv2.FaceDetectorYN.create(
-                str(yunet), "", (320, 320), 0.9, 0.3, 5000
+                str(yunet), "", (320, 320), detector_umbral, 0.3, 5000
             )
             reconocedor = cv2.FaceRecognizerSF.create(str(sface), "")
         except Exception as error:
@@ -111,7 +117,7 @@ def _cargar_modelos():
         return _modelos
 
 
-def _recorte_facial(imagen, deteccion, lado=256):
+def _recorte_facial(imagen, deteccion, lado=256, pose=None):
     """Extrae y normaliza el recorte facial para medir nitidez."""
     alto, ancho = imagen.shape[:2]
     x, y, w, h = [float(valor) for valor in deteccion[:4]]
@@ -126,7 +132,7 @@ def _recorte_facial(imagen, deteccion, lado=256):
                 "resolucion": (ancho, alto),
                 "recorte": (0, 0),
                 "nitidez": None,
-                "umbral": umbral_nitidez(),
+                "umbral": umbral_nitidez(pose),
             },
         )
     recorte = imagen[superior:inferior, izquierdo:derecho]
@@ -134,15 +140,15 @@ def _recorte_facial(imagen, deteccion, lado=256):
     return normalizado, (derecho - izquierdo, inferior - superior)
 
 
-def medir_nitidez(imagen, deteccion):
+def medir_nitidez(imagen, deteccion, pose=None):
     """Mide la varianza Laplaciana en un recorte facial fijo de 256x256."""
-    normalizado, tamanio = _recorte_facial(imagen, deteccion)
+    normalizado, tamanio = _recorte_facial(imagen, deteccion, pose=pose)
     gris = cv2.cvtColor(normalizado, cv2.COLOR_BGR2GRAY)
     valor = float(cv2.Laplacian(gris, cv2.CV_64F).var())
     return valor, tamanio
 
 
-def detectar_rostro_unico(imagen):
+def detectar_rostro_unico(imagen, pose=None):
     """Devuelve ``(deteccion, nitidez)`` y valida cero, varios o baja calidad."""
     if not isinstance(imagen, np.ndarray) or imagen.ndim != 3 or imagen.shape[2] != 3:
         raise RostroError("La imagen no tiene un formato válido")
@@ -151,7 +157,7 @@ def detectar_rostro_unico(imagen):
         raise RostroError(
             "La imagen es demasiado pequeña",
             {"resolucion": (ancho, alto), "recorte": (0, 0), "nitidez": None,
-             "umbral": umbral_nitidez()},
+             "umbral": umbral_nitidez(pose)},
         )
     detector, _ = _cargar_modelos()
     detector.setInputSize((ancho, alto))
@@ -161,24 +167,24 @@ def detectar_rostro_unico(imagen):
         raise RostroError(
             "No se detectó ningún rostro",
             {"resolucion": (ancho, alto), "recorte": (0, 0), "nitidez": None,
-             "umbral": umbral_nitidez()},
+             "umbral": umbral_nitidez(pose)},
         )
     if cantidad > 1:
         raise RostroError(
             "La imagen debe contener un solo rostro",
             {"resolucion": (ancho, alto), "recorte": (0, 0), "nitidez": None,
-             "umbral": umbral_nitidez()},
+             "umbral": umbral_nitidez(pose)},
         )
     deteccion = rostros[0]
-    nitidez, tamanio = medir_nitidez(imagen, deteccion)
-    if nitidez < umbral_nitidez():
+    nitidez, tamanio = medir_nitidez(imagen, deteccion, pose=pose)
+    if nitidez < umbral_nitidez(pose):
         raise RostroError(
-            "La imagen está borrosa o tiene poca calidad",
+            "La foto está movida, desenfocada o tiene poca luz",
             {
                 "resolucion": (ancho, alto),
                 "recorte": tamanio,
                 "nitidez": nitidez,
-                "umbral": umbral_nitidez(),
+                "umbral": umbral_nitidez(pose),
             },
         )
     return deteccion, nitidez
@@ -225,7 +231,7 @@ def pose_correcta(deteccion, pose):
     """Valida FRENTE/IZQUIERDA/DERECHA con umbrales configurables."""
     yaw = estimar_yaw(deteccion)
     frente_max = float(os.getenv("FACE_POSE_FRENTE_MAX", "0.20"))
-    lado_min = float(os.getenv("FACE_POSE_LADO_MIN", "0.12"))
+    lado_min = float(os.getenv("FACE_POSE_LADO_MIN", "0.08"))
     izquierda_signo = float(os.getenv("FACE_POSE_IZQUIERDA_SIGNO", "-1"))
     if pose == "FRENTE":
         return abs(yaw) <= frente_max, yaw
@@ -233,6 +239,15 @@ def pose_correcta(deteccion, pose):
         return yaw * izquierda_signo >= lado_min, yaw
     if pose == "DERECHA":
         return yaw * izquierda_signo <= -lado_min, yaw
+    raise ValueError(f"Pose no válida: {pose}")
+
+
+def umbral_giro(pose):
+    """Devuelve el umbral normalizado usado para validar una pose."""
+    if pose == "FRENTE":
+        return float(os.getenv("FACE_POSE_FRENTE_MAX", "0.20"))
+    if pose in {"IZQUIERDA", "DERECHA"}:
+        return float(os.getenv("FACE_POSE_LADO_MIN", "0.08"))
     raise ValueError(f"Pose no válida: {pose}")
 
 
