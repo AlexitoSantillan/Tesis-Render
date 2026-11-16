@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict sOTZMSjmK525GgoWwWsefJFP3FzPcy7CJK8dSQ4ScHB91VTDGVcjDuzgXULHvQp
+\restrict wg7ShOcQv8LBIV2YlLxogI3409GWxewzjkJSF0IkUJWtmZ1NBeNs9zTj6qzTH8h
 
 -- Dumped from database version 17.11
 -- Dumped by pg_dump version 17.11
@@ -18,6 +18,66 @@ SET check_function_bodies = false;
 SET xmloption = content;
 SET client_min_messages = warning;
 SET row_security = off;
+
+--
+-- Name: fn_anular_pago_proveedor(integer, text, integer); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.fn_anular_pago_proveedor(p_pago_id integer, p_motivo text, p_usuario_id integer) RETURNS integer
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+    v_pago RECORD;
+    v_cuenta RECORD;
+    v_ahora TIMESTAMPTZ := clock_timestamp();
+BEGIN
+    IF p_motivo IS NULL OR btrim(p_motivo) = '' THEN
+        RAISE EXCEPTION 'El motivo de anulación es obligatorio';
+    END IF;
+
+    SELECT cuenta_id INTO v_pago
+      FROM pagos_proveedores
+     WHERE id = p_pago_id;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'El pago del proveedor no existe';
+    END IF;
+
+    SELECT * INTO v_cuenta
+      FROM cuentas_por_pagar
+     WHERE id = v_pago.cuenta_id
+     FOR UPDATE;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'La cuenta por pagar no existe';
+    END IF;
+    IF v_cuenta.estado = 'ANULADA' THEN
+        RAISE EXCEPTION 'La cuenta por pagar está anulada';
+    END IF;
+
+    SELECT * INTO v_pago
+      FROM pagos_proveedores
+     WHERE id = p_pago_id
+     FOR UPDATE;
+    IF v_pago.estado <> 'REGISTRADO' THEN
+        RAISE EXCEPTION 'El pago ya está anulado';
+    END IF;
+
+    UPDATE pagos_proveedores
+       SET estado = 'ANULADO',
+           anulado_por = p_usuario_id,
+           anulado_en = v_ahora,
+           motivo_anulacion = btrim(p_motivo)
+     WHERE id = p_pago_id;
+
+    UPDATE cuentas_por_pagar
+       SET saldo = round(saldo + v_pago.monto, 2),
+           estado = 'PENDIENTE',
+           actualizado_en = v_ahora
+     WHERE id = v_pago.cuenta_id;
+
+    RETURN p_pago_id;
+END;
+$$;
+
 
 --
 -- Name: fn_cambiar_condicion_pago(integer, integer, character varying, text); Type: FUNCTION; Schema: public; Owner: -
@@ -395,6 +455,182 @@ BEGIN
 
     UPDATE pedidos SET estado = 'EN_REPARTO' WHERE id = p_pedido_id;
     RETURN v_entrega_id;
+END;
+$$;
+
+
+--
+-- Name: fn_recibir_compra(integer, integer, jsonb); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.fn_recibir_compra(p_compra_id integer, p_usuario_id integer, p_lineas jsonb) RETURNS integer
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+    v_compra RECORD;
+    v_detalle RECORD;
+    v_item JSONB;
+    v_fecha_recepcion DATE := (clock_timestamp() AT TIME ZONE 'America/Lima')::date;
+    v_ingreso_id INTEGER;
+    v_fecha_vencimiento DATE;
+    v_codigo_lote VARCHAR(40);
+    v_fecha_pago DATE;
+    v_cantidad_detalles INTEGER;
+    v_cantidad_items INTEGER;
+    v_cantidad_ids INTEGER;
+    v_producto_activo BOOLEAN;
+    v_presentacion_activa BOOLEAN;
+    v_ahora TIMESTAMPTZ := clock_timestamp();
+BEGIN
+    IF p_lineas IS NULL OR jsonb_typeof(p_lineas) <> 'array' THEN
+        RAISE EXCEPTION 'Las líneas de recepción deben ser una lista JSON';
+    END IF;
+
+    SELECT c.*, p.razon_social AS proveedor_razon_social
+      INTO v_compra
+      FROM compras AS c
+      INNER JOIN proveedores AS p ON p.id = c.proveedor_id
+     WHERE c.id = p_compra_id
+     FOR UPDATE;
+
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'La compra no existe';
+    END IF;
+    IF v_compra.estado <> 'PENDIENTE_RECEPCION' THEN
+        RAISE EXCEPTION 'La compra no está pendiente de recepción';
+    END IF;
+
+    SELECT COUNT(*) INTO v_cantidad_detalles
+      FROM compra_detalles WHERE compra_id = p_compra_id;
+    v_cantidad_items := jsonb_array_length(p_lineas);
+
+    IF v_cantidad_items > 0 THEN
+        SELECT COUNT(*), COUNT(DISTINCT (item->>'compra_detalle_id')::INTEGER)
+          INTO v_cantidad_items, v_cantidad_ids
+          FROM jsonb_array_elements(p_lineas) AS item;
+        IF v_cantidad_items <> v_cantidad_ids THEN
+            RAISE EXCEPTION 'La recepción contiene líneas repetidas';
+        END IF;
+
+        FOR v_item IN SELECT value FROM jsonb_array_elements(p_lineas)
+        LOOP
+            IF jsonb_typeof(v_item) <> 'object'
+               OR NULLIF(v_item->>'compra_detalle_id', '') IS NULL THEN
+                RAISE EXCEPTION 'Cada línea debe indicar compra_detalle_id';
+            END IF;
+
+            SELECT * INTO v_detalle
+              FROM compra_detalles
+             WHERE id = (v_item->>'compra_detalle_id')::INTEGER
+               AND compra_id = p_compra_id
+             FOR UPDATE;
+            IF NOT FOUND THEN
+                RAISE EXCEPTION 'La línea de recepción no pertenece a la compra';
+            END IF;
+
+            v_fecha_vencimiento := COALESCE(
+                NULLIF(v_item->>'fecha_vencimiento', '')::DATE,
+                v_detalle.fecha_vencimiento
+            );
+            v_codigo_lote := COALESCE(
+                NULLIF(btrim(v_item->>'codigo_lote'), ''),
+                v_detalle.codigo_lote
+            );
+            IF v_fecha_vencimiento IS NULL THEN
+                RAISE EXCEPTION 'La fecha de vencimiento es obligatoria para la línea %', v_detalle.id;
+            END IF;
+            IF v_fecha_vencimiento <= v_fecha_recepcion THEN
+                RAISE EXCEPTION 'La fecha de vencimiento debe ser posterior a la fecha de recepción';
+            END IF;
+            IF v_codigo_lote IS NOT NULL AND char_length(v_codigo_lote) > 40 THEN
+                RAISE EXCEPTION 'El código de lote no puede superar 40 caracteres';
+            END IF;
+
+            UPDATE compra_detalles
+               SET fecha_vencimiento = v_fecha_vencimiento,
+                   codigo_lote = v_codigo_lote
+             WHERE id = v_detalle.id;
+        END LOOP;
+    END IF;
+
+    FOR v_detalle IN
+        SELECT * FROM compra_detalles
+         WHERE compra_id = p_compra_id
+         ORDER BY id
+         FOR UPDATE
+    LOOP
+        SELECT p.activo, pp.activo
+          INTO v_producto_activo, v_presentacion_activa
+          FROM productos AS p
+          INNER JOIN producto_presentaciones AS pp
+                  ON pp.producto_id = p.id
+                 AND pp.presentacion_id = v_detalle.presentacion_id
+         WHERE p.id = v_detalle.producto_id;
+        IF NOT FOUND OR NOT v_producto_activo THEN
+            RAISE EXCEPTION 'El producto % no existe o está inactivo', v_detalle.producto_id;
+        END IF;
+        IF NOT v_presentacion_activa THEN
+            RAISE EXCEPTION 'La presentación % está inactiva', v_detalle.presentacion_id;
+        END IF;
+        IF v_detalle.fecha_vencimiento IS NULL THEN
+            RAISE EXCEPTION 'La fecha de vencimiento es obligatoria para la línea %', v_detalle.id;
+        END IF;
+        IF v_detalle.fecha_vencimiento <= v_fecha_recepcion THEN
+            RAISE EXCEPTION 'La fecha de vencimiento debe ser posterior a la fecha de recepción';
+        END IF;
+    END LOOP;
+
+    INSERT INTO ingresos_mercaderia (
+        proveedor, documento_ref, fecha_ingreso, usuario_id, observaciones
+    ) VALUES (
+        v_compra.proveedor_razon_social,
+        v_compra.serie || '-' || v_compra.numero,
+        v_fecha_recepcion,
+        p_usuario_id,
+        v_compra.observaciones
+    ) RETURNING id INTO v_ingreso_id;
+
+    FOR v_detalle IN
+        SELECT * FROM compra_detalles
+         WHERE compra_id = p_compra_id
+         ORDER BY id
+    LOOP
+        INSERT INTO ingreso_detalles (
+            ingreso_id, producto_id, presentacion_id, cantidad,
+            fecha_vencimiento, codigo_lote
+        ) VALUES (
+            v_ingreso_id, v_detalle.producto_id, v_detalle.presentacion_id,
+            v_detalle.cantidad, v_detalle.fecha_vencimiento,
+            v_detalle.codigo_lote
+        );
+    END LOOP;
+
+    v_fecha_pago := CASE
+        WHEN v_compra.condicion_pago = 'CREDITO'
+        THEN v_fecha_recepcion + v_compra.plazo_credito_dias
+        ELSE NULL
+    END;
+
+    UPDATE compras
+       SET estado = 'RECIBIDA',
+           fecha_vencimiento_pago = v_fecha_pago,
+           ingreso_id = v_ingreso_id,
+           actualizado_en = clock_timestamp(),
+           recibida_por = p_usuario_id,
+           recibida_en = clock_timestamp()
+     WHERE id = p_compra_id;
+
+    IF v_compra.condicion_pago = 'CREDITO' AND v_compra.total > 0 THEN
+        INSERT INTO cuentas_por_pagar (
+            compra_id, proveedor_id, monto_original, saldo,
+            fecha_emision, fecha_vencimiento
+        ) VALUES (
+            p_compra_id, v_compra.proveedor_id, v_compra.total, v_compra.total,
+            v_fecha_recepcion, v_fecha_pago
+        ) ON CONFLICT (compra_id) DO NOTHING;
+    END IF;
+
+    RETURN v_ingreso_id;
 END;
 $$;
 
@@ -926,6 +1162,70 @@ $$;
 
 
 --
+-- Name: fn_registrar_pago_proveedor(integer, numeric, character varying, character varying, text, integer); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.fn_registrar_pago_proveedor(p_cuenta_id integer, p_monto numeric, p_metodo_pago character varying, p_referencia_comprobante character varying, p_observaciones text, p_usuario_id integer) RETURNS integer
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+    v_cuenta RECORD;
+    v_monto NUMERIC(12,2);
+    v_metodo VARCHAR(20);
+    v_pago_id INTEGER;
+    v_nuevo_saldo NUMERIC(12,2);
+    v_ahora TIMESTAMPTZ := clock_timestamp();
+    v_hoy DATE := (clock_timestamp() AT TIME ZONE 'America/Lima')::date;
+BEGIN
+    IF p_monto IS NULL OR p_monto <= 0 OR p_monto <> round(p_monto, 2) THEN
+        RAISE EXCEPTION 'El monto debe ser mayor que cero y tener máximo dos decimales';
+    END IF;
+    v_monto := round(p_monto, 2);
+    v_metodo := upper(btrim(COALESCE(p_metodo_pago, '')));
+    IF v_metodo NOT IN ('EFECTIVO','YAPE','PLIN','TRANSFERENCIA','OTRO') THEN
+        RAISE EXCEPTION 'El método de pago no es válido';
+    END IF;
+    IF v_metodo <> 'EFECTIVO'
+       AND (p_referencia_comprobante IS NULL OR btrim(p_referencia_comprobante) = '') THEN
+        RAISE EXCEPTION 'La referencia o comprobante es obligatoria para este método';
+    END IF;
+
+    SELECT * INTO v_cuenta
+      FROM cuentas_por_pagar
+     WHERE id = p_cuenta_id
+     FOR UPDATE;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'La cuenta por pagar no existe';
+    END IF;
+    IF v_cuenta.estado <> 'PENDIENTE' THEN
+        RAISE EXCEPTION 'La cuenta por pagar no está pendiente';
+    END IF;
+    IF v_monto > v_cuenta.saldo THEN
+        RAISE EXCEPTION 'El pago supera el saldo de la cuenta';
+    END IF;
+
+    INSERT INTO pagos_proveedores (
+        cuenta_id, proveedor_id, monto, metodo_pago, referencia_comprobante,
+        observaciones, fecha_pago, estado, registrado_por, creado_en
+    ) VALUES (
+        p_cuenta_id, v_cuenta.proveedor_id, v_monto, v_metodo,
+        NULLIF(btrim(p_referencia_comprobante), ''), p_observaciones,
+        v_hoy, 'REGISTRADO', p_usuario_id, v_ahora
+    ) RETURNING id INTO v_pago_id;
+
+    v_nuevo_saldo := round(v_cuenta.saldo - v_monto, 2);
+    UPDATE cuentas_por_pagar
+       SET saldo = v_nuevo_saldo,
+           estado = CASE WHEN v_nuevo_saldo = 0 THEN 'PAGADA' ELSE 'PENDIENTE' END,
+           actualizado_en = v_ahora
+     WHERE id = p_cuenta_id;
+
+    RETURN v_pago_id;
+END;
+$$;
+
+
+--
 -- Name: fn_validar_base_producto(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -1281,6 +1581,7 @@ CREATE TABLE public.asistencias (
     metodo character varying(10),
     ventana_id integer,
     registrado_en timestamp with time zone DEFAULT CURRENT_TIMESTAMP,
+    motivo_manual text,
     CONSTRAINT asistencias_metodo_check CHECK (((metodo)::text = ANY ((ARRAY['FACIAL'::character varying, 'HUELLA'::character varying, 'MANUAL'::character varying])::text[]))),
     CONSTRAINT asistencias_tipo_check CHECK (((tipo)::text = ANY ((ARRAY['ENTRADA'::character varying, 'SALIDA'::character varying])::text[])))
 );
@@ -1371,6 +1672,109 @@ ALTER SEQUENCE public.clientes_id_seq OWNED BY public.clientes.id;
 
 
 --
+-- Name: compra_detalles; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.compra_detalles (
+    id integer NOT NULL,
+    compra_id integer NOT NULL,
+    producto_id integer NOT NULL,
+    presentacion_id integer NOT NULL,
+    cantidad integer NOT NULL,
+    costo_unitario numeric(12,4) NOT NULL,
+    subtotal_linea numeric(12,2) NOT NULL,
+    fecha_vencimiento date,
+    codigo_lote character varying(40),
+    CONSTRAINT compra_detalles_cantidad_check CHECK ((cantidad > 0)),
+    CONSTRAINT compra_detalles_costo_check CHECK ((costo_unitario >= (0)::numeric)),
+    CONSTRAINT compra_detalles_lote_check CHECK (((codigo_lote IS NULL) OR (char_length(btrim((codigo_lote)::text)) <= 40))),
+    CONSTRAINT compra_detalles_subtotal_check CHECK (((subtotal_linea >= (0)::numeric) AND (subtotal_linea = round(((cantidad)::numeric * costo_unitario), 2))))
+);
+
+
+--
+-- Name: compra_detalles_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.compra_detalles_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: compra_detalles_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.compra_detalles_id_seq OWNED BY public.compra_detalles.id;
+
+
+--
+-- Name: compras; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.compras (
+    id integer NOT NULL,
+    proveedor_id integer NOT NULL,
+    tipo_documento character varying(10) NOT NULL,
+    serie character varying(20) NOT NULL,
+    numero character varying(30) NOT NULL,
+    fecha_documento date NOT NULL,
+    condicion_pago character varying(10) DEFAULT 'CONTADO'::character varying NOT NULL,
+    plazo_credito_dias integer DEFAULT 0 NOT NULL,
+    subtotal numeric(12,2) DEFAULT 0 NOT NULL,
+    igv_monto numeric(12,2) DEFAULT 0 NOT NULL,
+    total numeric(12,2) DEFAULT 0 NOT NULL,
+    estado character varying(24) DEFAULT 'PENDIENTE_RECEPCION'::character varying NOT NULL,
+    fecha_vencimiento_pago date,
+    ingreso_id integer,
+    observaciones text,
+    motivo_cancelacion text,
+    creado_por integer,
+    creado_en timestamp with time zone DEFAULT now() NOT NULL,
+    actualizado_en timestamp with time zone DEFAULT now() NOT NULL,
+    recibida_por integer,
+    recibida_en timestamp with time zone,
+    cancelada_por integer,
+    cancelada_en timestamp with time zone,
+    CONSTRAINT compras_cancelacion_check CHECK ((((estado)::text = 'CANCELADA'::text) = ((motivo_cancelacion IS NOT NULL) AND (btrim(motivo_cancelacion) <> ''::text) AND (cancelada_por IS NOT NULL) AND (cancelada_en IS NOT NULL)))),
+    CONSTRAINT compras_condicion_pago_check CHECK (((condicion_pago)::text = ANY ((ARRAY['CONTADO'::character varying, 'CREDITO'::character varying])::text[]))),
+    CONSTRAINT compras_estado_check CHECK (((estado)::text = ANY ((ARRAY['PENDIENTE_RECEPCION'::character varying, 'RECIBIDA'::character varying, 'CANCELADA'::character varying])::text[]))),
+    CONSTRAINT compras_importes_check CHECK (((subtotal >= (0)::numeric) AND (igv_monto >= (0)::numeric) AND (total >= (0)::numeric) AND (total = (subtotal + igv_monto)))),
+    CONSTRAINT compras_numero_check CHECK (((char_length(btrim((numero)::text)) >= 1) AND (char_length(btrim((numero)::text)) <= 30))),
+    CONSTRAINT compras_plazo_check CHECK (((plazo_credito_dias >= 0) AND (plazo_credito_dias <= 365))),
+    CONSTRAINT compras_plazo_condicion_check CHECK (((((condicion_pago)::text = 'CONTADO'::text) AND (plazo_credito_dias = 0)) OR (((condicion_pago)::text = 'CREDITO'::text) AND (plazo_credito_dias > 0)))),
+    CONSTRAINT compras_recepcion_check CHECK ((((estado)::text = 'RECIBIDA'::text) = ((ingreso_id IS NOT NULL) AND (recibida_por IS NOT NULL) AND (recibida_en IS NOT NULL)))),
+    CONSTRAINT compras_serie_check CHECK (((char_length(btrim((serie)::text)) >= 1) AND (char_length(btrim((serie)::text)) <= 20))),
+    CONSTRAINT compras_tipo_documento_check CHECK (((tipo_documento)::text = ANY ((ARRAY['FACTURA'::character varying, 'BOLETA'::character varying, 'GUIA'::character varying, 'OTRO'::character varying])::text[]))),
+    CONSTRAINT compras_vencimiento_check CHECK (((((estado)::text = 'RECIBIDA'::text) AND ((condicion_pago)::text = 'CREDITO'::text)) = (fecha_vencimiento_pago IS NOT NULL)))
+);
+
+
+--
+-- Name: compras_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.compras_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: compras_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.compras_id_seq OWNED BY public.compras.id;
+
+
+--
 -- Name: cuentas_por_cobrar; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1411,6 +1815,49 @@ CREATE SEQUENCE public.cuentas_por_cobrar_id_seq
 --
 
 ALTER SEQUENCE public.cuentas_por_cobrar_id_seq OWNED BY public.cuentas_por_cobrar.id;
+
+
+--
+-- Name: cuentas_por_pagar; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.cuentas_por_pagar (
+    id integer NOT NULL,
+    compra_id integer NOT NULL,
+    proveedor_id integer NOT NULL,
+    monto_original numeric(12,2) NOT NULL,
+    saldo numeric(12,2) NOT NULL,
+    fecha_emision date NOT NULL,
+    fecha_vencimiento date NOT NULL,
+    estado character varying(10) DEFAULT 'PENDIENTE'::character varying NOT NULL,
+    creado_en timestamp with time zone DEFAULT now() NOT NULL,
+    actualizado_en timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT cuentas_por_pagar_estado_check CHECK (((estado)::text = ANY ((ARRAY['PENDIENTE'::character varying, 'PAGADA'::character varying, 'ANULADA'::character varying])::text[]))),
+    CONSTRAINT cuentas_por_pagar_estado_saldo_check CHECK (((((estado)::text = 'PENDIENTE'::text) AND (saldo > (0)::numeric)) OR (((estado)::text = 'PAGADA'::text) AND (saldo = (0)::numeric)) OR ((estado)::text = 'ANULADA'::text))),
+    CONSTRAINT cuentas_por_pagar_fechas_check CHECK ((fecha_vencimiento >= fecha_emision)),
+    CONSTRAINT cuentas_por_pagar_monto_check CHECK ((monto_original > (0)::numeric)),
+    CONSTRAINT cuentas_por_pagar_saldo_check CHECK (((saldo >= (0)::numeric) AND (saldo <= monto_original)))
+);
+
+
+--
+-- Name: cuentas_por_pagar_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.cuentas_por_pagar_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: cuentas_por_pagar_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.cuentas_por_pagar_id_seq OWNED BY public.cuentas_por_pagar.id;
 
 
 --
@@ -1676,7 +2123,8 @@ CREATE TABLE public.ingresos_mercaderia (
     fecha_ingreso date DEFAULT CURRENT_DATE NOT NULL,
     usuario_id integer NOT NULL,
     observaciones text,
-    creado_en timestamp with time zone DEFAULT now() NOT NULL
+    creado_en timestamp with time zone DEFAULT now() NOT NULL,
+    proveedor_id integer
 );
 
 
@@ -1842,6 +2290,53 @@ CREATE SEQUENCE public.pagos_id_seq
 --
 
 ALTER SEQUENCE public.pagos_id_seq OWNED BY public.pagos.id;
+
+
+--
+-- Name: pagos_proveedores; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.pagos_proveedores (
+    id integer NOT NULL,
+    cuenta_id integer NOT NULL,
+    proveedor_id integer NOT NULL,
+    monto numeric(12,2) NOT NULL,
+    metodo_pago character varying(20) NOT NULL,
+    referencia_comprobante character varying(255),
+    observaciones text,
+    fecha_pago date NOT NULL,
+    estado character varying(10) DEFAULT 'REGISTRADO'::character varying NOT NULL,
+    registrado_por integer NOT NULL,
+    creado_en timestamp with time zone DEFAULT now() NOT NULL,
+    anulado_por integer,
+    anulado_en timestamp with time zone,
+    motivo_anulacion text,
+    CONSTRAINT pagos_proveedores_anulacion_check CHECK ((((estado)::text = 'ANULADO'::text) = ((motivo_anulacion IS NOT NULL) AND (btrim(motivo_anulacion) <> ''::text) AND (anulado_por IS NOT NULL) AND (anulado_en IS NOT NULL)))),
+    CONSTRAINT pagos_proveedores_comprobante_check CHECK ((((metodo_pago)::text = 'EFECTIVO'::text) OR ((referencia_comprobante IS NOT NULL) AND (btrim((referencia_comprobante)::text) <> ''::text)))),
+    CONSTRAINT pagos_proveedores_estado_check CHECK (((estado)::text = ANY ((ARRAY['REGISTRADO'::character varying, 'ANULADO'::character varying])::text[]))),
+    CONSTRAINT pagos_proveedores_metodo_check CHECK (((metodo_pago)::text = ANY ((ARRAY['EFECTIVO'::character varying, 'YAPE'::character varying, 'PLIN'::character varying, 'TRANSFERENCIA'::character varying, 'OTRO'::character varying])::text[]))),
+    CONSTRAINT pagos_proveedores_monto_check CHECK ((monto > (0)::numeric))
+);
+
+
+--
+-- Name: pagos_proveedores_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.pagos_proveedores_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: pagos_proveedores_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.pagos_proveedores_id_seq OWNED BY public.pagos_proveedores.id;
 
 
 --
@@ -2121,6 +2616,7 @@ CREATE TABLE public.productos (
     stock_minimo integer DEFAULT 0 NOT NULL,
     afectacion_igv character varying(2) DEFAULT '10'::character varying NOT NULL,
     codigo_sunat character varying(8),
+    proveedor_id integer,
     CONSTRAINT productos_afectacion_igv_check CHECK (((afectacion_igv)::text = ANY ((ARRAY['10'::character varying, '20'::character varying, '30'::character varying])::text[]))),
     CONSTRAINT productos_cantidad_por_caja_check CHECK ((cantidad_por_caja > (0)::numeric)),
     CONSTRAINT productos_stock_en_cajas_check CHECK ((stock_en_cajas >= (0)::numeric)),
@@ -2148,6 +2644,52 @@ CREATE SEQUENCE public.productos_id_seq
 --
 
 ALTER SEQUENCE public.productos_id_seq OWNED BY public.productos.id;
+
+
+--
+-- Name: proveedores; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.proveedores (
+    id integer NOT NULL,
+    ruc character varying(11) NOT NULL,
+    razon_social character varying(150) NOT NULL,
+    nombre_comercial character varying(150),
+    contacto_nombre character varying(100),
+    telefono character varying(20),
+    correo character varying(120),
+    direccion character varying(200),
+    plazo_credito_dias integer DEFAULT 0 NOT NULL,
+    dias_entrega integer DEFAULT 6 NOT NULL,
+    observaciones text,
+    activo boolean DEFAULT true NOT NULL,
+    creado_por integer,
+    creado_en timestamp with time zone DEFAULT now() NOT NULL,
+    actualizado_en timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT proveedores_dias_entrega_check CHECK (((dias_entrega >= 0) AND (dias_entrega <= 90))),
+    CONSTRAINT proveedores_plazo_credito_check CHECK (((plazo_credito_dias >= 0) AND (plazo_credito_dias <= 365))),
+    CONSTRAINT proveedores_ruc_check CHECK (((ruc)::text ~ '^[0-9]{11}$'::text))
+);
+
+
+--
+-- Name: proveedores_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.proveedores_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: proveedores_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.proveedores_id_seq OWNED BY public.proveedores.id;
 
 
 --
@@ -2247,7 +2789,12 @@ CREATE TABLE public.usuarios (
     creado_en timestamp with time zone DEFAULT now() NOT NULL,
     primer_login boolean DEFAULT true NOT NULL,
     tipo_vendedor character varying(10),
+    telefono character varying(20),
+    foto_perfil_ruta text,
+    ultimo_login_en timestamp with time zone,
+    password_cambiado_en timestamp with time zone,
     CONSTRAINT usuarios_rol_check CHECK (((rol)::text = ANY ((ARRAY['GERENTE'::character varying, 'ADMIN'::character varying, 'SECRETARIA'::character varying, 'VENDEDOR'::character varying, 'REPARTIDOR'::character varying])::text[]))),
+    CONSTRAINT usuarios_telefono_formato_check CHECK (((telefono IS NULL) OR (((char_length((telefono)::text) >= 6) AND (char_length((telefono)::text) <= 20)) AND ((telefono)::text ~ '^[0-9+ ]{6,20}$'::text) AND ((telefono)::text ~ '[0-9]'::text)))),
     CONSTRAINT usuarios_tipo_vendedor_check CHECK (((tipo_vendedor IS NULL) OR ((tipo_vendedor)::text = ANY ((ARRAY['COBERTURA'::character varying, 'MAYORISTA'::character varying])::text[]))))
 );
 
@@ -2458,6 +3005,23 @@ CREATE VIEW public.vw_saldo_cliente AS
 
 
 --
+-- Name: vw_saldo_proveedor; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public.vw_saldo_proveedor AS
+ SELECT p.id AS proveedor_id,
+    p.ruc,
+    p.razon_social,
+    (COALESCE(sum(cxp.saldo) FILTER (WHERE (((cxp.estado)::text = 'PENDIENTE'::text) AND (cxp.saldo > (0)::numeric))), (0)::numeric))::numeric(12,2) AS saldo_pendiente,
+    count(cxp.id) FILTER (WHERE (((cxp.estado)::text = 'PENDIENTE'::text) AND (cxp.saldo > (0)::numeric))) AS cuentas_pendientes,
+    count(cxp.id) FILTER (WHERE (((cxp.estado)::text = 'PENDIENTE'::text) AND (cxp.saldo > (0)::numeric) AND (cxp.fecha_vencimiento < ((clock_timestamp() AT TIME ZONE 'America/Lima'::text))::date))) AS cuentas_vencidas,
+    min(cxp.fecha_vencimiento) FILTER (WHERE (((cxp.estado)::text = 'PENDIENTE'::text) AND (cxp.saldo > (0)::numeric))) AS proximo_vencimiento
+   FROM (public.proveedores p
+     LEFT JOIN public.cuentas_por_pagar cxp ON ((cxp.proveedor_id = p.id)))
+  GROUP BY p.id, p.ruc, p.razon_social;
+
+
+--
 -- Name: accesos_monitoreo id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -2500,10 +3064,31 @@ ALTER TABLE ONLY public.clientes ALTER COLUMN id SET DEFAULT nextval('public.cli
 
 
 --
+-- Name: compra_detalles id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.compra_detalles ALTER COLUMN id SET DEFAULT nextval('public.compra_detalles_id_seq'::regclass);
+
+
+--
+-- Name: compras id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.compras ALTER COLUMN id SET DEFAULT nextval('public.compras_id_seq'::regclass);
+
+
+--
 -- Name: cuentas_por_cobrar id; Type: DEFAULT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.cuentas_por_cobrar ALTER COLUMN id SET DEFAULT nextval('public.cuentas_por_cobrar_id_seq'::regclass);
+
+
+--
+-- Name: cuentas_por_pagar id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.cuentas_por_pagar ALTER COLUMN id SET DEFAULT nextval('public.cuentas_por_pagar_id_seq'::regclass);
 
 
 --
@@ -2577,6 +3162,13 @@ ALTER TABLE ONLY public.pagos ALTER COLUMN id SET DEFAULT nextval('public.pagos_
 
 
 --
+-- Name: pagos_proveedores id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.pagos_proveedores ALTER COLUMN id SET DEFAULT nextval('public.pagos_proveedores_id_seq'::regclass);
+
+
+--
 -- Name: parametros_monitoreo_historial id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -2623,6 +3215,13 @@ ALTER TABLE ONLY public.producto_presentaciones ALTER COLUMN id SET DEFAULT next
 --
 
 ALTER TABLE ONLY public.productos ALTER COLUMN id SET DEFAULT nextval('public.productos_id_seq'::regclass);
+
+
+--
+-- Name: proveedores id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.proveedores ALTER COLUMN id SET DEFAULT nextval('public.proveedores_id_seq'::regclass);
 
 
 --
@@ -2732,6 +3331,38 @@ ALTER TABLE ONLY public.clientes
 
 
 --
+-- Name: compra_detalles compra_detalles_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.compra_detalles
+    ADD CONSTRAINT compra_detalles_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: compra_detalles compra_detalles_unico_producto_presentacion; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.compra_detalles
+    ADD CONSTRAINT compra_detalles_unico_producto_presentacion UNIQUE (compra_id, producto_id, presentacion_id);
+
+
+--
+-- Name: compras compras_ingreso_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.compras
+    ADD CONSTRAINT compras_ingreso_id_key UNIQUE (ingreso_id);
+
+
+--
+-- Name: compras compras_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.compras
+    ADD CONSTRAINT compras_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: cuentas_por_cobrar cuentas_por_cobrar_pedido_id_key; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2745,6 +3376,22 @@ ALTER TABLE ONLY public.cuentas_por_cobrar
 
 ALTER TABLE ONLY public.cuentas_por_cobrar
     ADD CONSTRAINT cuentas_por_cobrar_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: cuentas_por_pagar cuentas_por_pagar_compra_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.cuentas_por_pagar
+    ADD CONSTRAINT cuentas_por_pagar_compra_id_key UNIQUE (compra_id);
+
+
+--
+-- Name: cuentas_por_pagar cuentas_por_pagar_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.cuentas_por_pagar
+    ADD CONSTRAINT cuentas_por_pagar_pkey PRIMARY KEY (id);
 
 
 --
@@ -2844,6 +3491,14 @@ ALTER TABLE ONLY public.pagos
 
 
 --
+-- Name: pagos_proveedores pagos_proveedores_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.pagos_proveedores
+    ADD CONSTRAINT pagos_proveedores_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: parametros_monitoreo_historial parametros_monitoreo_historial_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2937,6 +3592,22 @@ ALTER TABLE ONLY public.productos
 
 ALTER TABLE ONLY public.productos
     ADD CONSTRAINT productos_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: proveedores proveedores_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.proveedores
+    ADD CONSTRAINT proveedores_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: proveedores proveedores_ruc_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.proveedores
+    ADD CONSTRAINT proveedores_ruc_key UNIQUE (ruc);
 
 
 --
@@ -3082,6 +3753,55 @@ CREATE INDEX idx_clientes_tipo_numero_documento ON public.clientes USING btree (
 
 
 --
+-- Name: idx_compra_detalles_compra_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_compra_detalles_compra_id ON public.compra_detalles USING btree (compra_id);
+
+
+--
+-- Name: idx_compra_detalles_fecha_vencimiento; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_compra_detalles_fecha_vencimiento ON public.compra_detalles USING btree (fecha_vencimiento);
+
+
+--
+-- Name: idx_compra_detalles_producto_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_compra_detalles_producto_id ON public.compra_detalles USING btree (producto_id);
+
+
+--
+-- Name: idx_compras_estado; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_compras_estado ON public.compras USING btree (estado);
+
+
+--
+-- Name: idx_compras_fecha_documento; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_compras_fecha_documento ON public.compras USING btree (fecha_documento);
+
+
+--
+-- Name: idx_compras_fecha_vencimiento_pago; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_compras_fecha_vencimiento_pago ON public.compras USING btree (fecha_vencimiento_pago);
+
+
+--
+-- Name: idx_compras_proveedor_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_compras_proveedor_id ON public.compras USING btree (proveedor_id);
+
+
+--
 -- Name: idx_cuentas_por_cobrar_cliente_estado; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -3093,6 +3813,27 @@ CREATE INDEX idx_cuentas_por_cobrar_cliente_estado ON public.cuentas_por_cobrar 
 --
 
 CREATE INDEX idx_cuentas_por_cobrar_vendedor_estado_vencimiento ON public.cuentas_por_cobrar USING btree (vendedor_id, estado, fecha_vencimiento);
+
+
+--
+-- Name: idx_cuentas_por_pagar_estado; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_cuentas_por_pagar_estado ON public.cuentas_por_pagar USING btree (estado);
+
+
+--
+-- Name: idx_cuentas_por_pagar_fecha_vencimiento; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_cuentas_por_pagar_fecha_vencimiento ON public.cuentas_por_pagar USING btree (fecha_vencimiento);
+
+
+--
+-- Name: idx_cuentas_por_pagar_proveedor_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_cuentas_por_pagar_proveedor_id ON public.cuentas_por_pagar USING btree (proveedor_id);
 
 
 --
@@ -3138,6 +3879,13 @@ CREATE INDEX idx_entregas_repartidor_estado ON public.entregas USING btree (repa
 
 
 --
+-- Name: idx_ingresos_mercaderia_proveedor_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_ingresos_mercaderia_proveedor_id ON public.ingresos_mercaderia USING btree (proveedor_id);
+
+
+--
 -- Name: idx_lotes_fefo; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -3173,6 +3921,20 @@ CREATE INDEX idx_pagos_por_verificar ON public.pagos USING btree (registrado_en 
 
 
 --
+-- Name: idx_pagos_proveedores_cuenta_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_pagos_proveedores_cuenta_id ON public.pagos_proveedores USING btree (cuenta_id);
+
+
+--
+-- Name: idx_pagos_proveedores_proveedor_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_pagos_proveedores_proveedor_id ON public.pagos_proveedores USING btree (proveedor_id);
+
+
+--
 -- Name: idx_pedido_condicion_historial_pedido; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -3198,6 +3960,27 @@ CREATE INDEX idx_pedidos_vendedor ON public.pedidos USING btree (vendedor_id);
 --
 
 CREATE INDEX idx_productos_categoria ON public.productos USING btree (categoria);
+
+
+--
+-- Name: idx_productos_proveedor_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_productos_proveedor_id ON public.productos USING btree (proveedor_id);
+
+
+--
+-- Name: idx_proveedores_activo; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_proveedores_activo ON public.proveedores USING btree (activo);
+
+
+--
+-- Name: idx_proveedores_razon_social; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_proveedores_razon_social ON public.proveedores USING btree (razon_social);
 
 
 --
@@ -3296,6 +4079,13 @@ CREATE INDEX idx_visitas_vendedor_fecha ON public.visitas USING btree (vendedor_
 --
 
 CREATE UNIQUE INDEX uq_asistencias_entrada_usuario_fecha ON public.asistencias USING btree (usuario_id, fecha) WHERE ((tipo)::text = 'ENTRADA'::text);
+
+
+--
+-- Name: uq_compras_documento_no_cancelado; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_compras_documento_no_cancelado ON public.compras USING btree (proveedor_id, tipo_documento, serie, numero) WHERE ((estado)::text <> 'CANCELADA'::text);
 
 
 --
@@ -3456,6 +4246,70 @@ ALTER TABLE ONLY public.clave_monitoreo
 
 
 --
+-- Name: compra_detalles compra_detalles_compra_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.compra_detalles
+    ADD CONSTRAINT compra_detalles_compra_id_fkey FOREIGN KEY (compra_id) REFERENCES public.compras(id) ON DELETE CASCADE;
+
+
+--
+-- Name: compra_detalles compra_detalles_presentacion_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.compra_detalles
+    ADD CONSTRAINT compra_detalles_presentacion_id_fkey FOREIGN KEY (presentacion_id) REFERENCES public.presentaciones(id);
+
+
+--
+-- Name: compra_detalles compra_detalles_producto_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.compra_detalles
+    ADD CONSTRAINT compra_detalles_producto_id_fkey FOREIGN KEY (producto_id) REFERENCES public.productos(id);
+
+
+--
+-- Name: compras compras_cancelada_por_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.compras
+    ADD CONSTRAINT compras_cancelada_por_fkey FOREIGN KEY (cancelada_por) REFERENCES public.usuarios(id);
+
+
+--
+-- Name: compras compras_creado_por_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.compras
+    ADD CONSTRAINT compras_creado_por_fkey FOREIGN KEY (creado_por) REFERENCES public.usuarios(id);
+
+
+--
+-- Name: compras compras_ingreso_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.compras
+    ADD CONSTRAINT compras_ingreso_id_fkey FOREIGN KEY (ingreso_id) REFERENCES public.ingresos_mercaderia(id);
+
+
+--
+-- Name: compras compras_proveedor_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.compras
+    ADD CONSTRAINT compras_proveedor_id_fkey FOREIGN KEY (proveedor_id) REFERENCES public.proveedores(id);
+
+
+--
+-- Name: compras compras_recibida_por_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.compras
+    ADD CONSTRAINT compras_recibida_por_fkey FOREIGN KEY (recibida_por) REFERENCES public.usuarios(id);
+
+
+--
 -- Name: cuentas_por_cobrar cuentas_por_cobrar_cliente_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -3485,6 +4339,22 @@ ALTER TABLE ONLY public.cuentas_por_cobrar
 
 ALTER TABLE ONLY public.cuentas_por_cobrar
     ADD CONSTRAINT cuentas_por_cobrar_vendedor_id_fkey FOREIGN KEY (vendedor_id) REFERENCES public.usuarios(id);
+
+
+--
+-- Name: cuentas_por_pagar cuentas_por_pagar_compra_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.cuentas_por_pagar
+    ADD CONSTRAINT cuentas_por_pagar_compra_id_fkey FOREIGN KEY (compra_id) REFERENCES public.compras(id);
+
+
+--
+-- Name: cuentas_por_pagar cuentas_por_pagar_proveedor_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.cuentas_por_pagar
+    ADD CONSTRAINT cuentas_por_pagar_proveedor_id_fkey FOREIGN KEY (proveedor_id) REFERENCES public.proveedores(id);
 
 
 --
@@ -3616,6 +4486,14 @@ ALTER TABLE ONLY public.ingreso_detalles
 
 
 --
+-- Name: ingresos_mercaderia ingresos_mercaderia_proveedor_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ingresos_mercaderia
+    ADD CONSTRAINT ingresos_mercaderia_proveedor_id_fkey FOREIGN KEY (proveedor_id) REFERENCES public.proveedores(id);
+
+
+--
 -- Name: ingresos_mercaderia ingresos_mercaderia_usuario_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -3709,6 +4587,38 @@ ALTER TABLE ONLY public.pagos
 
 ALTER TABLE ONLY public.pagos
     ADD CONSTRAINT pagos_pedido_id_fkey FOREIGN KEY (pedido_id) REFERENCES public.pedidos(id);
+
+
+--
+-- Name: pagos_proveedores pagos_proveedores_anulado_por_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.pagos_proveedores
+    ADD CONSTRAINT pagos_proveedores_anulado_por_fkey FOREIGN KEY (anulado_por) REFERENCES public.usuarios(id);
+
+
+--
+-- Name: pagos_proveedores pagos_proveedores_cuenta_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.pagos_proveedores
+    ADD CONSTRAINT pagos_proveedores_cuenta_id_fkey FOREIGN KEY (cuenta_id) REFERENCES public.cuentas_por_pagar(id);
+
+
+--
+-- Name: pagos_proveedores pagos_proveedores_proveedor_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.pagos_proveedores
+    ADD CONSTRAINT pagos_proveedores_proveedor_id_fkey FOREIGN KEY (proveedor_id) REFERENCES public.proveedores(id);
+
+
+--
+-- Name: pagos_proveedores pagos_proveedores_registrado_por_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.pagos_proveedores
+    ADD CONSTRAINT pagos_proveedores_registrado_por_fkey FOREIGN KEY (registrado_por) REFERENCES public.usuarios(id);
 
 
 --
@@ -3824,6 +4734,22 @@ ALTER TABLE ONLY public.productos
 
 
 --
+-- Name: productos productos_proveedor_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.productos
+    ADD CONSTRAINT productos_proveedor_id_fkey FOREIGN KEY (proveedor_id) REFERENCES public.proveedores(id) ON DELETE SET NULL;
+
+
+--
+-- Name: proveedores proveedores_creado_por_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.proveedores
+    ADD CONSTRAINT proveedores_creado_por_fkey FOREIGN KEY (creado_por) REFERENCES public.usuarios(id);
+
+
+--
 -- Name: repartidor_vendedores repartidor_vendedores_asignado_por_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -3923,5 +4849,5 @@ ALTER TABLE ONLY public.visitas
 -- PostgreSQL database dump complete
 --
 
-\unrestrict sOTZMSjmK525GgoWwWsefJFP3FzPcy7CJK8dSQ4ScHB91VTDGVcjDuzgXULHvQp
+\unrestrict wg7ShOcQv8LBIV2YlLxogI3409GWxewzjkJSF0IkUJWtmZ1NBeNs9zTj6qzTH8h
 
