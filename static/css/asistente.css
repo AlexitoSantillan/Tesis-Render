@@ -132,3 +132,99 @@
     .asistente-flotante { animation: none; }
     .asistente-panel { transition: none; }
 }
+
+/* Botón flotante del robot: solo su silueta captura clics. */
+.asistente-widget {
+    inset: 0;
+    pointer-events: none;
+    position: fixed;
+    z-index: 1040;
+}
+
+.asistente-widget .asistente-flotante {
+    align-items: center;
+    animation: asistente-flotar 4s ease-in-out infinite;
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    color: inherit;
+    display: flex;
+    filter: drop-shadow(0 8px 14px rgba(14, 124, 134, .45));
+    height: auto;
+    min-height: 0;
+    padding: 0;
+    pointer-events: auto;
+    right: 24px;
+    bottom: 16px;
+    width: 96px;
+    z-index: 1;
+}
+
+.asistente-widget .asistente-flotante:hover,
+.asistente-widget .asistente-flotante:focus-visible {
+    box-shadow: none;
+    filter: drop-shadow(0 10px 17px rgba(14, 124, 134, .55));
+    transform: scale(1.05);
+}
+
+.asistente-widget .asistente-flotante img#asistente-boton-imagen {
+    display: block;
+    height: auto;
+    object-fit: contain;
+    width: 100%;
+}
+
+.asistente-boton-fallback {
+    align-items: center;
+    background: var(--asistente-teal, #0e7c86);
+    border-radius: 50%;
+    color: #fff;
+    display: flex;
+    height: 56px;
+    justify-content: center;
+    width: 56px;
+}
+
+.asistente-boton-fallback svg { height: 28px; width: 28px; }
+.asistente-boton-fallback[hidden] { display: none; }
+
+.asistente-flotante-etiqueta {
+    background: #fff;
+    border: 1px solid rgba(14, 124, 134, .16);
+    border-radius: 999px;
+    bottom: 50%;
+    box-shadow: 0 4px 14px rgba(19, 41, 45, .12);
+    color: #245c61;
+    font-size: .78rem;
+    font-weight: 700;
+    opacity: 0;
+    padding: .35rem .6rem;
+    pointer-events: none;
+    position: absolute;
+    right: calc(100% + 8px);
+    transform: translateX(5px) translateY(50%);
+    transition: opacity .16s ease, transform .16s ease;
+    white-space: nowrap;
+}
+
+.asistente-flotante:hover .asistente-flotante-etiqueta,
+.asistente-flotante:focus-visible .asistente-flotante-etiqueta {
+    opacity: 1;
+    transform: translateX(0) translateY(50%);
+}
+
+.asistente-widget .asistente-panel { pointer-events: none; }
+.asistente-widget .asistente-panel.abierto { pointer-events: auto; }
+
+@media (max-width: 575.98px) {
+    .asistente-widget .asistente-flotante { bottom: 16px; right: 16px; width: 72px; }
+    .asistente-flotante-etiqueta { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .asistente-widget .asistente-flotante { animation: none; }
+    .asistente-widget .asistente-flotante:hover,
+    .asistente-widget .asistente-flotante:focus-visible { transform: none; }
+    .asistente-flotante-etiqueta { transition: none; }
+}

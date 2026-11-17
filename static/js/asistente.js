@@ -18,6 +18,8 @@ document.addEventListener("DOMContentLoaded", () => {
     const cerrar = document.getElementById("asistente-cerrar");
     const nueva = document.getElementById("asistente-nueva");
     const expandir = document.getElementById("asistente-expandir");
+    const botonImagen = document.getElementById("asistente-boton-imagen");
+    const botonFallback = document.getElementById("asistente-boton-fallback");
     const avatarImagen = document.getElementById("asistente-avatar-imagen");
     const avatarFallback = document.getElementById("asistente-avatar-fallback");
     const mensajes = document.getElementById("asistente-mensajes");
@@ -455,6 +457,17 @@ document.addEventListener("DOMContentLoaded", () => {
         }
     }
 
+    function configurarBotonFlotante() {
+        if (!botonImagen || !botonFallback) return;
+        const activarFallback = () => {
+            botonImagen.hidden = true;
+            botonFallback.hidden = false;
+            abrir.classList.add("asistente-flotante-fallback");
+        };
+        botonImagen.addEventListener("error", activarFallback);
+        if (botonImagen.complete && botonImagen.naturalWidth === 0) activarFallback();
+    }
+
     function instalarLimpiezaSesion() {
         const botonCerrarSesion = document.getElementById("btn-logout");
         if (botonCerrarSesion) botonCerrarSesion.addEventListener("click", borrarTodasConversaciones, {capture: true});
@@ -474,6 +487,7 @@ document.addEventListener("DOMContentLoaded", () => {
     renderizarConversacion();
     instalarLimpiezaSesion();
     configurarAvatar();
+    configurarBotonFlotante();
     if (estadoInicial.abierto) abrirPanel();
 
     abrir.addEventListener("click", abrirPanel);
