@@ -119,10 +119,14 @@ class ProveedorClaudeTest(unittest.TestCase):
             proveedor = self._proveedor([respuesta])
             self.assertEqual(proveedor.clasificar("prompt confidencial", "reglas"), esperado)
             llamada = proveedor._cliente.messages.llamadas[0]
-            self.assertEqual(llamada["system"], "reglas")
+            self.assertTrue(llamada["system"].startswith("reglas\n\n"))
             self.assertEqual(llamada["messages"], [{"role": "user", "content": "prompt confidencial"}])
-            self.assertEqual(llamada["tool_choice"], {"type": "tool", "name": "clasificar_ambito"})
-            self.assertEqual(llamada["max_tokens"], 32)
+            self.assertEqual(llamada["tool_choice"], {"type": "auto"})
+            self.assertNotIn(llamada["tool_choice"].get("type"), {"tool", "any"})
+            self.assertTrue(llamada["tools"][0]["strict"])
+            self.assertFalse(llamada["tools"][0]["input_schema"]["additionalProperties"])
+            self.assertEqual(llamada["max_tokens"], 512)
+            self.assertEqual(llamada["output_config"], {"effort": "low"})
 
         self.assertIsNone(self._proveedor([
             Respuesta([bloque_tool(entrada={"ambito": "otro"})])
@@ -142,6 +146,7 @@ class ProveedorClaudeTest(unittest.TestCase):
         self.assertEqual(len(nombres), 10)
         self.assertIn("ventas_por_vendedor", nombres)
         self.assertIn("repartidores_y_entregas", nombres)
+        self.assertNotIn("tool_choice", proveedor._cliente.messages.llamadas[0])
 
     def test_conserva_mensaje_completo_y_tool_result(self):
         respuestas = [
