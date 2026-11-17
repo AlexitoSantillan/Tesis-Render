@@ -1,0 +1,8 @@
+[
+  {"producto_id": 1, "presentacion_id": 1, "nombre_producto": "Galletas de chocolate", "nombre_presentacion": "Caja", "codigo": "GAL-001"},
+  {"producto_id": 2, "presentacion_id": 1, "nombre_producto": "Caramelos surtidos", "nombre_presentacion": "Caja", "codigo": "CAR-001"},
+  {"producto_id": 3, "presentacion_id": 2, "nombre_producto": "Chicles menta", "nombre_presentacion": "Display", "codigo": "CHI-001"},
+  {"producto_id": 4, "presentacion_id": 1, "nombre_producto": "Chocolate barra", "nombre_presentacion": "Caja", "codigo": "CHO-001"},
+  {"producto_id": 5, "presentacion_id": 3, "nombre_producto": "Gomitas frutales", "nombre_presentacion": "Bolsa", "codigo": "GOM-001"},
+  {"producto_id": 6, "presentacion_id": 1, "nombre_producto": "Mani confitado", "nombre_presentacion": "Caja", "codigo": "MAN-001"}
+]
