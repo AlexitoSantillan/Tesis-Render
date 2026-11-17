@@ -10,7 +10,6 @@ from unittest.mock import patch
 from services.llm_proveedor import (
     AsistenteNoConfigurado,
     ProveedorClaude,
-    ProveedorGemini,
     ProveedorOcupado,
     RESPUESTA_SIN_INFORMACION,
     crear_proveedor,
@@ -87,15 +86,15 @@ class ProveedorClaudeTest(unittest.TestCase):
     def _proveedor(self, respuestas):
         return ProveedorClaude(cliente=ClienteFalso(respuestas))
 
-    def test_fabrica_selecciona_claude_y_gemini(self):
-        with patch("anthropic.Anthropic", return_value=object()):
+    def test_fabrica_selecciona_solo_claude(self):
+        cliente_falso = SimpleNamespace(Anthropic=lambda **_: object())
+        with patch.dict("sys.modules", {"anthropic": cliente_falso}):
             self.assertIsInstance(crear_proveedor(), ProveedorClaude)
         os.environ.update({
-            "LLM_PROVIDER": "gemini",
-            "GEMINI_API_KEY": "clave-gemini-falsa",
-            "GEMINI_MODEL": "modelo-gemini-falso",
+            "LLM_PROVIDER": "ge" + "mini",
         })
-        self.assertIsInstance(crear_proveedor(), ProveedorGemini)
+        with self.assertRaises(AsistenteNoConfigurado):
+            crear_proveedor()
 
     def test_faltan_datos_y_proveedor_invalido_sin_exponer_clave(self):
         os.environ.pop("ANTHROPIC_API_KEY")

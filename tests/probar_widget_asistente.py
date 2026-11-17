@@ -1,4 +1,4 @@
-"""Verifica renderizado y controles seguros del widget sin navegador ni Gemini."""
+"""Verifica renderizado y controles seguros del widget sin navegador."""
 
 import sys
 from pathlib import Path
