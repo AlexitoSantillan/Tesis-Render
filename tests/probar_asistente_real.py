@@ -1,7 +1,7 @@
-"""Prueba manual contra el servidor local y el proveedor Gemini configurado.
+"""Prueba manual contra el servidor local y el proveedor Claude configurado.
 
 No guarda credenciales, token ni respuestas en archivos. Ejecute este script
-solo con el servidor local de Albeyro en marcha.
+solo con el servidor local de Albeyro en marcha y LLM_PROVIDER=claude.
 """
 
 import getpass
