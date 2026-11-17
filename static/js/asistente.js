@@ -4,7 +4,8 @@ document.addEventListener("DOMContentLoaded", () => {
     const panel = document.getElementById("asistente-panel");
     if (!panel) return;
 
-    const claveStorage = "albeyro_asistente_conversacion";
+    const prefijoStorage = "albeyro_asistente_chat_v1:";
+    const claveUsuarioActual = `${prefijoStorage}usuario_actual`;
     const abrir = document.getElementById("asistente-abrir");
     const cerrar = document.getElementById("asistente-cerrar");
     const nueva = document.getElementById("asistente-nueva");
@@ -14,39 +15,54 @@ document.addEventListener("DOMContentLoaded", () => {
     const texto = document.getElementById("asistente-texto");
     const contador = document.getElementById("asistente-contador");
     const enviar = document.getElementById("asistente-enviar");
-    let conversacion = cargarConversacion();
-    let enviando = false;
-
     const nombresHerramientas = {
         ventas_por_vendedor: "ventas por vendedor",
         ventas_por_cliente: "ventas por cliente",
         estado_de_pedido: "estado de pedido",
         stock_de_producto: "stock de producto",
         clientes_de_vendedor: "clientes de vendedor",
-        resumen_general: "resumen general"
+        resumen_general: "resumen general",
+        equipo_de_trabajo: "equipo de trabajo",
+        ficha_cliente: "ficha de cliente",
+        proveedores_con_ingresos: "proveedores con ingresos",
+        repartidores_y_entregas: "repartidores y entregas"
     };
     const respuestaFueraDeAmbito = "Solo puedo ayudarte con el sistema de Albeyro: pedidos, clientes, productos y ventas.";
     const respuestaOcupado = "El asistente está ocupado, intenta de nuevo en un minuto.";
+    const usuarioSesion = typeof obtenerUsuario === "function" ? obtenerUsuario() : null;
+    const identificadorUsuario = String(
+        usuarioSesion && (
+            usuarioSesion.id
+            ?? usuarioSesion.usuario_id
+            ?? usuarioSesion.usuario
+            ?? usuarioSesion.username
+        ) || "sin-identificador"
+    );
+    const claveStorage = `${prefijoStorage}${encodeURIComponent(identificadorUsuario)}`;
+    let conversacion = [];
+    let enviando = false;
 
-    function cargarConversacion() {
+    function borrarTodasConversaciones() {
         try {
-            const guardada = JSON.parse(sessionStorage.getItem(claveStorage) || "[]");
-            if (!Array.isArray(guardada)) return [];
-            const validos = guardada.filter((item) => (
-                item && ["usuario", "asistente"].includes(item.rol)
-                && typeof item.texto === "string" && item.texto.length <= 500
-            ));
-            return intercambiosConfiables(validos).slice(-12);
+            const claves = [];
+            for (let indice = 0; indice < sessionStorage.length; indice += 1) {
+                const clave = sessionStorage.key(indice);
+                if (clave && clave.startsWith(prefijoStorage)) claves.push(clave);
+            }
+            claves.forEach((clave) => sessionStorage.removeItem(clave));
+            sessionStorage.removeItem("albeyro_asistente_conversacion");
         } catch (error) {
-            return [];
+            // La sesión puede seguir funcionando aunque sessionStorage esté bloqueado.
         }
     }
 
-    function guardarConversacion() {
+    function prepararUsuarioStorage() {
         try {
-            sessionStorage.setItem(claveStorage, JSON.stringify(conversacion.slice(-12)));
+            const anterior = sessionStorage.getItem(claveUsuarioActual);
+            if (anterior && anterior !== identificadorUsuario) borrarTodasConversaciones();
+            sessionStorage.setItem(claveUsuarioActual, identificadorUsuario);
         } catch (error) {
-            // El chat sigue disponible aunque el navegador bloquee sessionStorage.
+            // Sin persistencia, se conserva el chat solo en memoria durante esta página.
         }
     }
 
@@ -54,6 +70,53 @@ document.addEventListener("DOMContentLoaded", () => {
         if (!item || item.rol !== "asistente") return false;
         if (item.texto === respuestaFueraDeAmbito || item.texto === respuestaOcupado) return false;
         return item.ambito === "sistema" || typeof item.ambito === "undefined";
+    }
+
+    function normalizarConversacion(items) {
+        if (!Array.isArray(items)) return [];
+        const validos = items.filter((item) => (
+            item && ["usuario", "asistente"].includes(item.rol)
+            && typeof item.texto === "string"
+            && item.texto.length <= 500
+            && (item.rol !== "asistente" || esRespuestaSistemaNormal(item))
+        )).map((item) => ({
+            rol: item.rol,
+            texto: item.texto,
+            herramientas: Array.isArray(item.herramientas)
+                ? item.herramientas.filter((nombre) => typeof nombre === "string").slice(0, 10)
+                : []
+        }));
+        return intercambiosConfiables(validos).slice(-50);
+    }
+
+    function cargarEstado() {
+        try {
+            const guardado = JSON.parse(sessionStorage.getItem(claveStorage) || "null");
+            if (Array.isArray(guardado)) {
+                return {conversacion: normalizarConversacion(guardado), abierto: false};
+            }
+            return {
+                conversacion: normalizarConversacion(guardado && guardado.mensajes),
+                abierto: Boolean(guardado && guardado.abierto)
+            };
+        } catch (error) {
+            return {conversacion: [], abierto: false};
+        }
+    }
+
+    function guardarEstado() {
+        try {
+            sessionStorage.setItem(claveStorage, JSON.stringify({
+                mensajes: conversacion.slice(-50).map((item) => ({
+                    rol: item.rol,
+                    texto: item.texto,
+                    herramientas: item.herramientas || []
+                })),
+                abierto: panel.classList.contains("abierto")
+            }));
+        } catch (error) {
+            // El chat sigue disponible aunque el navegador bloquee sessionStorage.
+        }
     }
 
     function intercambiosConfiables(items) {
@@ -75,14 +138,102 @@ document.addEventListener("DOMContentLoaded", () => {
             .map((item) => ({rol: item.rol, texto: item.texto.slice(0, 500)}));
     }
 
+    function crearTextoEnLinea(contenido) {
+        const fragmento = document.createDocumentFragment();
+        const tieneMarcadoresDesbalanceados = (
+            (contenido.split("**").length - 1) % 2 !== 0
+            || (contenido.split("`").length - 1) % 2 !== 0
+        );
+        if (tieneMarcadoresDesbalanceados) {
+            fragmento.appendChild(document.createTextNode(contenido));
+            return fragmento;
+        }
+
+        const patron = /(\*\*[^*\n]+\*\*|`[^`\n]+`)/g;
+        let inicio = 0;
+        let coincidencia;
+        while ((coincidencia = patron.exec(contenido)) !== null) {
+            if (coincidencia.index > inicio) {
+                fragmento.appendChild(document.createTextNode(contenido.slice(inicio, coincidencia.index)));
+            }
+            const token = coincidencia[0];
+            if (token.startsWith("**")) {
+                const negrita = document.createElement("strong");
+                negrita.textContent = token.slice(2, -2);
+                fragmento.appendChild(negrita);
+            } else {
+                const codigo = document.createElement("code");
+                codigo.textContent = token.slice(1, -1);
+                fragmento.appendChild(codigo);
+            }
+            inicio = patron.lastIndex;
+        }
+        if (inicio < contenido.length) {
+            fragmento.appendChild(document.createTextNode(contenido.slice(inicio)));
+        }
+        return fragmento;
+    }
+
+    function renderizarMarkdown(contenido) {
+        const raiz = document.createElement("div");
+        raiz.className = "asistente-contenido";
+        const lineas = contenido.replace(/\r\n/g, "\n").split("\n");
+        let parrafo = [];
+
+        function vaciarParrafo() {
+            if (!parrafo.length) return;
+            const elemento = document.createElement("p");
+            elemento.appendChild(crearTextoEnLinea(parrafo.join("\n")));
+            raiz.appendChild(elemento);
+            parrafo = [];
+        }
+
+        for (let indice = 0; indice < lineas.length;) {
+            const linea = lineas[indice];
+            const coincidenciaLista = linea.match(/^\s*([-*])\s+(.+)$/);
+            const coincidenciaNumerada = linea.match(/^\s*\d+\.\s+(.+)$/);
+            if (!linea.trim()) {
+                vaciarParrafo();
+                indice += 1;
+                continue;
+            }
+            if (coincidenciaLista || coincidenciaNumerada) {
+                vaciarParrafo();
+                const esNumerada = Boolean(coincidenciaNumerada);
+                const lista = document.createElement(esNumerada ? "ol" : "ul");
+                while (indice < lineas.length) {
+                    const actual = lineas[indice];
+                    const itemLista = actual.match(/^\s*([-*])\s+(.+)$/);
+                    const itemNumerado = actual.match(/^\s*\d+\.\s+(.+)$/);
+                    if (esNumerada ? !itemNumerado : !itemLista) break;
+                    const elemento = document.createElement("li");
+                    elemento.appendChild(crearTextoEnLinea((esNumerada ? itemNumerado : itemLista)[2]));
+                    lista.appendChild(elemento);
+                    indice += 1;
+                }
+                raiz.appendChild(lista);
+                continue;
+            }
+            parrafo.push(linea);
+            indice += 1;
+        }
+        vaciarParrafo();
+        if (!raiz.childNodes.length) raiz.appendChild(document.createTextNode(contenido));
+        return raiz;
+    }
+
     function crearMensaje(rol, contenido, herramientas = []) {
         const bloque = document.createElement("article");
         bloque.className = `asistente-mensaje asistente-mensaje-${rol}`;
         const burbuja = document.createElement("div");
         burbuja.className = "asistente-burbuja";
-        const parrafo = document.createElement("p");
-        parrafo.textContent = contenido;
-        burbuja.appendChild(parrafo);
+        if (rol === "asistente") {
+            burbuja.appendChild(renderizarMarkdown(contenido));
+        } else {
+            const parrafo = document.createElement("p");
+            parrafo.textContent = contenido;
+            burbuja.appendChild(parrafo);
+        }
         bloque.appendChild(burbuja);
         if (rol === "asistente" && herramientas.length) {
             const nota = document.createElement("small");
@@ -101,28 +252,39 @@ document.addEventListener("DOMContentLoaded", () => {
         if (!conversacion.length) {
             crearMensaje("asistente", "Hola, soy el Asistente Albeyro. Puedo ayudarte con pedidos, clientes, productos y ventas.");
             sugerencias.hidden = false;
-            return;
+        } else {
+            sugerencias.hidden = true;
+            conversacion.forEach((item) => crearMensaje(item.rol, item.texto, item.herramientas || []));
         }
-        sugerencias.hidden = true;
-        conversacion.forEach((item) => crearMensaje(item.rol, item.texto, item.herramientas || []));
+        mensajes.scrollTop = mensajes.scrollHeight;
+    }
+
+    function ajustarAlturaTexto() {
+        texto.style.height = "auto";
+        const alturaMaxima = 140;
+        texto.style.height = `${Math.min(texto.scrollHeight, alturaMaxima)}px`;
+        texto.style.overflowY = texto.scrollHeight > alturaMaxima ? "auto" : "hidden";
     }
 
     function actualizarContador() {
         contador.textContent = `${texto.value.length}/500`;
+        enviar.disabled = enviando || !texto.value.trim();
+        ajustarAlturaTexto();
     }
 
     function cambiarEstadoEnvio(ocupado) {
         enviando = ocupado;
         texto.disabled = ocupado;
-        enviar.disabled = ocupado;
         panel.querySelectorAll("[data-asistente-sugerencia]").forEach((boton) => {
             boton.disabled = ocupado;
         });
+        actualizarContador();
     }
 
     function mostrarEscribiendo() {
         const indicador = document.createElement("div");
         indicador.className = "asistente-escribiendo";
+        indicador.setAttribute("role", "status");
         indicador.textContent = "escribiendo...";
         mensajes.appendChild(indicador);
         mensajes.scrollTop = mensajes.scrollHeight;
@@ -138,6 +300,7 @@ document.addEventListener("DOMContentLoaded", () => {
         boton.textContent = "Reintentar";
         boton.addEventListener("click", () => enviarMensaje(reintentar));
         mensajes.appendChild(boton);
+        mensajes.scrollTop = mensajes.scrollHeight;
     }
 
     async function enviarMensaje(mensajeForzado) {
@@ -157,6 +320,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 body: JSON.stringify({mensaje, historial})
             });
             if (respuesta.status === 401) {
+                borrarTodasConversaciones();
                 cerrarSesion();
                 return;
             }
@@ -168,7 +332,7 @@ document.addEventListener("DOMContentLoaded", () => {
             }
             if (!respuesta.ok) {
                 if (respuesta.status === 503) {
-                    mostrarError(datos.mensaje || "El asistente está ocupado, intenta de nuevo en un minuto.", mensaje);
+                    mostrarError(datos.mensaje || respuestaOcupado, mensaje);
                 } else if (respuesta.status === 403) {
                     mostrarError("No tienes permisos para usar el asistente.");
                 } else if (respuesta.status === 400) {
@@ -182,14 +346,17 @@ document.addEventListener("DOMContentLoaded", () => {
                 mostrarError("El asistente no devolvió una respuesta válida.");
                 return;
             }
-            const herramientas = Array.isArray(datos.herramientas_usadas) ? datos.herramientas_usadas : [];
+            const herramientas = Array.isArray(datos.herramientas_usadas)
+                ? datos.herramientas_usadas.filter((nombre) => typeof nombre === "string")
+                : [];
             crearMensaje("asistente", datos.respuesta, herramientas);
             if (datos.ambito === "sistema" && datos.respuesta !== respuestaFueraDeAmbito) {
                 conversacion.push(
-                    {rol: "usuario", texto: mensaje},
-                    {rol: "asistente", texto: datos.respuesta, herramientas, ambito: "sistema"}
+                    {rol: "usuario", texto: mensaje, herramientas: []},
+                    {rol: "asistente", texto: datos.respuesta, herramientas}
                 );
-                guardarConversacion();
+                conversacion = conversacion.slice(-50);
+                guardarEstado();
             }
         } catch (error) {
             mostrarError("No se pudo conectar con el asistente. Revisa tu conexión e inténtalo nuevamente.", mensaje);
@@ -200,22 +367,49 @@ document.addEventListener("DOMContentLoaded", () => {
         }
     }
 
-    abrir.addEventListener("click", () => {
+    function abrirPanel() {
         panel.classList.add("abierto");
         panel.setAttribute("aria-hidden", "false");
         abrir.setAttribute("aria-expanded", "true");
+        guardarEstado();
         texto.focus();
-    });
-    cerrar.addEventListener("click", () => {
+    }
+
+    function cerrarPanel() {
         panel.classList.remove("abierto");
         panel.setAttribute("aria-hidden", "true");
         abrir.setAttribute("aria-expanded", "false");
+        guardarEstado();
         abrir.focus();
-    });
+    }
+
+    function instalarLimpiezaSesion() {
+        const botonCerrarSesion = document.getElementById("btn-logout");
+        if (botonCerrarSesion) botonCerrarSesion.addEventListener("click", borrarTodasConversaciones, {capture: true});
+        if (typeof window.cerrarSesion === "function" && !window.__albeyroAsistenteLogoutEnvuelto) {
+            const cerrarSesionOriginal = window.cerrarSesion;
+            window.cerrarSesion = function cerrarSesionConLimpieza(...argumentos) {
+                borrarTodasConversaciones();
+                return cerrarSesionOriginal.apply(this, argumentos);
+            };
+            window.__albeyroAsistenteLogoutEnvuelto = true;
+        }
+    }
+
+    prepararUsuarioStorage();
+    const estadoInicial = cargarEstado();
+    conversacion = estadoInicial.conversacion;
+    renderizarConversacion();
+    instalarLimpiezaSesion();
+    if (estadoInicial.abierto) abrirPanel();
+
+    abrir.addEventListener("click", abrirPanel);
+    cerrar.addEventListener("click", cerrarPanel);
     nueva.addEventListener("click", () => {
         conversacion = [];
         try { sessionStorage.removeItem(claveStorage); } catch (error) { /* sin persistencia */ }
         renderizarConversacion();
+        guardarEstado();
         texto.focus();
     });
     formulario.addEventListener("submit", (evento) => {
@@ -233,5 +427,4 @@ document.addEventListener("DOMContentLoaded", () => {
         boton.addEventListener("click", () => enviarMensaje(boton.dataset.asistenteSugerencia));
     });
     actualizarContador();
-    renderizarConversacion();
 });
