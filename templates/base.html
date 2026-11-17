@@ -7,7 +7,7 @@
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard.css') }}">
     {% if dashboard_rol in ['GERENTE', 'ADMIN'] %}
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/asistente.css') }}?v=2026111701">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/asistente.css') }}?v=2026111703">
     {% endif %}
     {% block head_extra %}{% endblock %}
 </head>
@@ -75,29 +75,49 @@
 
     {% if dashboard_rol in ['GERENTE', 'ADMIN'] %}
     <button id="asistente-abrir" class="asistente-flotante" type="button" aria-label="Abrir Asistente Albeyro" aria-controls="asistente-panel" aria-expanded="false">
-        <span aria-hidden="true">&#128172;</span>
+        <svg class="asistente-icono-burbuja" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 5.5h14A2.5 2.5 0 0 1 21.5 8v6A2.5 2.5 0 0 1 19 16.5H11l-4.5 3v-3H5A2.5 2.5 0 0 1 2.5 14V8A2.5 2.5 0 0 1 5 5.5Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M7 10h10M7 13h6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+        <span class="asistente-flotante-texto">Asistente Albeyro</span>
+        <svg class="asistente-icono-destello" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m12 2 1.6 6.4L20 10l-6.4 1.6L12 18l-1.6-6.4L4 10l6.4-1.6L12 2Z" fill="currentColor"/><path d="m19 16 .7 2.3L22 19l-2.3.7L19 22l-.7-2.3L16 19l2.3-.7L19 16Z" fill="currentColor"/></svg>
     </button>
-    <section id="asistente-panel" class="asistente-panel" aria-label="Asistente Albeyro" aria-hidden="true">
+    <section id="asistente-panel" class="asistente-panel" role="dialog" aria-modal="false" aria-label="Asistente Albeyro" aria-hidden="true">
         <header class="asistente-encabezado">
-            <h2>Asistente Albeyro</h2>
+            <div class="asistente-identidad">
+                <span class="asistente-avatar" aria-hidden="true">
+                    <img id="asistente-avatar-imagen" src="{{ url_for('static', filename='img/asistente-robot.gif') }}" alt="">
+                    <span id="asistente-avatar-fallback" class="asistente-avatar-fallback" hidden>
+                        <svg viewBox="0 0 24 24" focusable="false"><path d="M8 9h8a3 3 0 0 1 3 3v4a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3v-4a3 3 0 0 1 3-3Z" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M12 5v4M9 13h.01M15 13h.01M9 16h6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="m12 2 .6 2.2L15 5l-2.4.8L12 8l-.6-2.2L9 5l2.4-.8L12 2Z" fill="currentColor"/></svg>
+                    </span>
+                </span>
+                <div>
+                    <div class="asistente-titulo-fila"><h2>✦ Asistente Albeyro</h2><span class="asistente-insignia">IA</span></div>
+                    <p>Tu aliado inteligente en ventas, clientes y operaciones.</p>
+                </div>
+            </div>
             <div class="asistente-acciones-encabezado">
+                <button id="asistente-expandir" class="asistente-icono" type="button" aria-label="Expandir asistente" aria-pressed="false" title="Expandir">&#8596;</button>
                 <button id="asistente-nueva" class="asistente-icono" type="button" aria-label="Nueva conversación" title="Nueva conversación">&#8635;</button>
                 <button id="asistente-cerrar" class="asistente-icono" type="button" aria-label="Cerrar asistente" title="Cerrar">&times;</button>
             </div>
         </header>
         <div id="asistente-mensajes" class="asistente-mensajes" aria-live="polite"></div>
         <div id="asistente-sugerencias" class="asistente-sugerencias" aria-label="Preguntas sugeridas">
-            <button type="button" data-asistente-sugerencia="¿Cuánto se vendió este mes?">¿Cuánto se vendió este mes?</button>
-            <button type="button" data-asistente-sugerencia="¿Qué vendedor vendió más este mes?">¿Qué vendedor vendió más este mes?</button>
-            <button type="button" data-asistente-sugerencia="¿Cómo confirmo un pedido?">¿Cómo confirmo un pedido?</button>
-            <button type="button" data-asistente-sugerencia="¿Cuánto stock hay de Black Out?">¿Cuánto stock hay de Black Out?</button>
+            <p class="asistente-sugerencias-titulo">¿Qué deseas hacer hoy?</p>
+            <div class="asistente-sugerencias-grid">
+                <button type="button" data-asistente-sugerencia="0" aria-label="Consultar ventas del mes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 19V9M12 19V5M19 19v-8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span data-asistente-sugerencia-text></span></button>
+                <button type="button" data-asistente-sugerencia="1" aria-label="Consultar vendedor líder"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m8 5 4 2 4-2 1 5-5 3-5-3 1-5ZM7 14l-2 5h14l-2-5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg><span data-asistente-sugerencia-text></span></button>
+                <button type="button" data-asistente-sugerencia="2" aria-label="Consultar confirmación de pedidos"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m4 8 8-4 8 4-8 4-8-4Zm0 0v8l8 4 8-4V8M8 10v8m8-8v8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg><span data-asistente-sugerencia-text></span></button>
+                <button type="button" data-asistente-sugerencia="3" aria-label="Consultar stock de Black Out"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m4 8 8-4 8 4-8 4-8-4Zm0 0v8l8 4 8-4V8M8 10v8m8-8v8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg><span data-asistente-sugerencia-text></span></button>
+            </div>
         </div>
         <form id="asistente-formulario" class="asistente-formulario">
             <label class="visually-hidden" for="asistente-texto">Escribe tu consulta</label>
-            <textarea id="asistente-texto" maxlength="500" rows="2" placeholder="Escribe tu consulta..."></textarea>
+            <div class="asistente-entrada">
+                <svg class="asistente-entrada-destello" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m12 2 1.6 6.4L20 10l-6.4 1.6L12 18l-1.6-6.4L4 10l6.4-1.6L12 2Z" fill="currentColor"/></svg>
+                <textarea id="asistente-texto" maxlength="500" rows="1" placeholder="Escribe tu consulta..."></textarea>
+                <button id="asistente-enviar" type="submit" aria-label="Enviar consulta" title="Enviar consulta"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m4 4 16 8-16 8 3-8-3-8Zm3 8h13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+            </div>
             <div class="asistente-pie-formulario">
                 <span id="asistente-contador" aria-live="polite">0/500</span>
-                <button id="asistente-enviar" type="submit" aria-label="Enviar consulta">Enviar</button>
             </div>
         </form>
     </section>
@@ -109,7 +129,7 @@
     <script src="{{ url_for('static', filename='js/cuenta_topbar.js') }}?v=2026111501"></script>
     {% endif %}
     {% if dashboard_rol in ['GERENTE', 'ADMIN'] %}
-    <script src="{{ url_for('static', filename='js/asistente.js') }}?v=2026111701"></script>
+    <script src="{{ url_for('static', filename='js/asistente.js') }}?v=2026111703"></script>
     {% endif %}
     {% block scripts_extra %}{% endblock %}
 </body>

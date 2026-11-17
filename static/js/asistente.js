@@ -4,11 +4,22 @@ document.addEventListener("DOMContentLoaded", () => {
     const panel = document.getElementById("asistente-panel");
     if (!panel) return;
 
+    const SUGERENCIAS_ASISTENTE = [
+        "¿Cuánto se vendió este mes?",
+        "¿Qué vendedor vendió más?",
+        "¿Cómo confirmo un pedido?",
+        "¿Cuánto stock hay de Black Out?"
+    ];
+    const AVATAR_ROBOT_URL = "/static/img/asistente-robot.gif";
     const prefijoStorage = "albeyro_asistente_chat_v1:";
     const claveUsuarioActual = `${prefijoStorage}usuario_actual`;
+    const claveUsuarioConocido = `${prefijoStorage}usuario_actual_conocido`;
     const abrir = document.getElementById("asistente-abrir");
     const cerrar = document.getElementById("asistente-cerrar");
     const nueva = document.getElementById("asistente-nueva");
+    const expandir = document.getElementById("asistente-expandir");
+    const avatarImagen = document.getElementById("asistente-avatar-imagen");
+    const avatarFallback = document.getElementById("asistente-avatar-fallback");
     const mensajes = document.getElementById("asistente-mensajes");
     const sugerencias = document.getElementById("asistente-sugerencias");
     const formulario = document.getElementById("asistente-formulario");
@@ -29,18 +40,31 @@ document.addEventListener("DOMContentLoaded", () => {
     };
     const respuestaFueraDeAmbito = "Solo puedo ayudarte con el sistema de Albeyro: pedidos, clientes, productos y ventas.";
     const respuestaOcupado = "El asistente está ocupado, intenta de nuevo en un minuto.";
-    const usuarioSesion = typeof obtenerUsuario === "function" ? obtenerUsuario() : null;
-    const identificadorUsuario = String(
-        usuarioSesion && (
+    function resolverIdentificadorUsuario() {
+        const usuarioSesion = typeof obtenerUsuario === "function" ? obtenerUsuario() : null;
+        const identificador = usuarioSesion && (
             usuarioSesion.id
             ?? usuarioSesion.usuario_id
             ?? usuarioSesion.usuario
             ?? usuarioSesion.username
-        ) || "sin-identificador"
-    );
+        );
+        if (identificador !== undefined && identificador !== null && String(identificador).trim()) {
+            return {valor: String(identificador), conocido: true};
+        }
+        try {
+            const guardado = sessionStorage.getItem(claveUsuarioActual);
+            if (guardado) return {valor: guardado, conocido: false};
+        } catch (error) {
+            // Se usa una clave temporal si el almacenamiento no está disponible.
+        }
+        return {valor: "sin-identificador", conocido: false};
+    }
+    const identificadorResuelto = resolverIdentificadorUsuario();
+    const identificadorUsuario = identificadorResuelto.valor;
     const claveStorage = `${prefijoStorage}${encodeURIComponent(identificadorUsuario)}`;
     let conversacion = [];
     let enviando = false;
+    let panelExpandido = false;
 
     function borrarTodasConversaciones() {
         try {
@@ -59,8 +83,14 @@ document.addEventListener("DOMContentLoaded", () => {
     function prepararUsuarioStorage() {
         try {
             const anterior = sessionStorage.getItem(claveUsuarioActual);
-            if (anterior && anterior !== identificadorUsuario) borrarTodasConversaciones();
-            sessionStorage.setItem(claveUsuarioActual, identificadorUsuario);
+            const anteriorConocido = sessionStorage.getItem(claveUsuarioConocido) === "1";
+            if (identificadorResuelto.conocido) {
+                if (anteriorConocido && anterior && anterior !== identificadorUsuario) {
+                    borrarTodasConversaciones();
+                }
+                sessionStorage.setItem(claveUsuarioActual, identificadorUsuario);
+                sessionStorage.setItem(claveUsuarioConocido, "1");
+            }
         } catch (error) {
             // Sin persistencia, se conserva el chat solo en memoria durante esta página.
         }
@@ -225,6 +255,25 @@ document.addEventListener("DOMContentLoaded", () => {
     function crearMensaje(rol, contenido, herramientas = []) {
         const bloque = document.createElement("article");
         bloque.className = `asistente-mensaje asistente-mensaje-${rol}`;
+        if (rol === "asistente") {
+            const avatar = document.createElement("span");
+            avatar.className = "asistente-mensaje-avatar";
+            avatar.setAttribute("aria-hidden", "true");
+            const imagen = document.createElement("img");
+            imagen.src = AVATAR_ROBOT_URL;
+            imagen.alt = "";
+            const fallback = document.createElement("span");
+            fallback.className = "asistente-mensaje-avatar-fallback";
+            fallback.textContent = "✦";
+            fallback.hidden = true;
+            imagen.addEventListener("error", () => {
+                imagen.hidden = true;
+                fallback.hidden = false;
+            });
+            avatar.appendChild(imagen);
+            avatar.appendChild(fallback);
+            bloque.appendChild(avatar);
+        }
         const burbuja = document.createElement("div");
         burbuja.className = "asistente-burbuja";
         if (rol === "asistente") {
@@ -371,6 +420,7 @@ document.addEventListener("DOMContentLoaded", () => {
         panel.classList.add("abierto");
         panel.setAttribute("aria-hidden", "false");
         abrir.setAttribute("aria-expanded", "true");
+        abrir.hidden = true;
         guardarEstado();
         texto.focus();
     }
@@ -379,8 +429,30 @@ document.addEventListener("DOMContentLoaded", () => {
         panel.classList.remove("abierto");
         panel.setAttribute("aria-hidden", "true");
         abrir.setAttribute("aria-expanded", "false");
+        abrir.hidden = false;
         guardarEstado();
         abrir.focus();
+    }
+
+    function alternarExpandir() {
+        if (!expandir) return;
+        panelExpandido = !panelExpandido;
+        panel.classList.toggle("asistente-panel-expandido", panelExpandido);
+        expandir.setAttribute("aria-pressed", String(panelExpandido));
+        expandir.setAttribute("aria-label", panelExpandido ? "Restaurar tamaño del asistente" : "Expandir asistente");
+        expandir.title = panelExpandido ? "Restaurar tamaño" : "Expandir";
+    }
+
+    function configurarAvatar() {
+        if (!avatarImagen || !avatarFallback) return;
+        avatarImagen.addEventListener("error", () => {
+            avatarImagen.hidden = true;
+            avatarFallback.hidden = false;
+        });
+        if (avatarImagen.complete && avatarImagen.naturalWidth === 0) {
+            avatarImagen.hidden = true;
+            avatarFallback.hidden = false;
+        }
     }
 
     function instalarLimpiezaSesion() {
@@ -401,10 +473,15 @@ document.addEventListener("DOMContentLoaded", () => {
     conversacion = estadoInicial.conversacion;
     renderizarConversacion();
     instalarLimpiezaSesion();
+    configurarAvatar();
     if (estadoInicial.abierto) abrirPanel();
 
     abrir.addEventListener("click", abrirPanel);
     cerrar.addEventListener("click", cerrarPanel);
+    if (expandir) expandir.addEventListener("click", alternarExpandir);
+    document.addEventListener("keydown", (evento) => {
+        if (evento.key === "Escape" && panel.classList.contains("abierto")) cerrarPanel();
+    });
     nueva.addEventListener("click", () => {
         conversacion = [];
         try { sessionStorage.removeItem(claveStorage); } catch (error) { /* sin persistencia */ }
@@ -424,7 +501,12 @@ document.addEventListener("DOMContentLoaded", () => {
         }
     });
     panel.querySelectorAll("[data-asistente-sugerencia]").forEach((boton) => {
-        boton.addEventListener("click", () => enviarMensaje(boton.dataset.asistenteSugerencia));
+        const indice = Number(boton.dataset.asistenteSugerencia);
+        const etiqueta = boton.querySelector("[data-asistente-sugerencia-text]");
+        if (etiqueta && SUGERENCIAS_ASISTENTE[indice]) etiqueta.textContent = SUGERENCIAS_ASISTENTE[indice];
+        boton.addEventListener("click", () => {
+            if (SUGERENCIAS_ASISTENTE[indice]) enviarMensaje(SUGERENCIAS_ASISTENTE[indice]);
+        });
     });
     actualizarContador();
 });
