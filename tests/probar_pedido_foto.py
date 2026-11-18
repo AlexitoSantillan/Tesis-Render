@@ -72,7 +72,9 @@ def entrada_valida(**cambios):
             "cantidad": 2,
             "confianza": "alta",
             "banderas": [],
+            "candidatos": [],
         }],
+        "descartadas": [],
         "observaciones": None,
     }
     entrada.update(cambios)
@@ -190,11 +192,47 @@ class AdaptadorVisionTest(unittest.TestCase):
                 "cantidad": None,
                 "confianza": "baja",
                 "banderas": ["ilegible", "sin_coincidencia"],
+                "candidatos": [],
             }]),
             entrada_valida(lineas=[]),
         ):
             resultado = self.proveedor([Respuesta(entrada)]).analizar_nota_pedido(b"x", self.catalogo())
             self.assertTrue(resultado["ok"])
+
+    def test_linea_tachada_va_a_descartadas(self):
+        tachada = {
+            "texto_original": "2 cajas anuladas",
+            "producto_id": 1,
+            "presentacion_id": 2,
+            "cantidad": 2,
+            "confianza": "baja",
+            "banderas": ["tachado"],
+            "candidatos": [],
+        }
+        resultado = self.proveedor([Respuesta(entrada_valida(lineas=[tachada]))]).analizar_nota_pedido(
+            b"x", self.catalogo()
+        )
+        self.assertTrue(resultado["ok"])
+        self.assertEqual(resultado["lineas"], [])
+        self.assertEqual(len(resultado["descartadas"]), 1)
+        self.assertIn("tachado", resultado["descartadas"][0]["banderas"])
+
+    def test_ambiguo_exige_candidatos_y_no_elige_producto(self):
+        ambiguo = {
+            "texto_original": "wafer vainilla",
+            "producto_id": None,
+            "presentacion_id": None,
+            "cantidad": 1,
+            "confianza": "media",
+            "banderas": ["producto_ambiguo"],
+            "candidatos": [1, 2],
+        }
+        resultado = self.proveedor([Respuesta(entrada_valida(lineas=[ambiguo]))]).analizar_nota_pedido(
+            b"x", self.catalogo()
+        )
+        self.assertTrue(resultado["ok"])
+        self.assertIsNone(resultado["lineas"][0]["producto_id"])
+        self.assertEqual(resultado["lineas"][0]["candidatos"], [1, 2])
 
     def test_respuestas_invalidas_controladas(self):
         casos = [
@@ -208,6 +246,7 @@ class AdaptadorVisionTest(unittest.TestCase):
                 "cantidad": 1,
                 "confianza": "alta",
                 "banderas": [],
+                "candidatos": [],
             }]),
             entrada_valida(lineas=[{
                 "texto_original": "x",
@@ -216,6 +255,7 @@ class AdaptadorVisionTest(unittest.TestCase):
                 "cantidad": 1,
                 "confianza": "alta",
                 "banderas": [],
+                "candidatos": [],
             }]),
         ]
         for entrada in casos:
@@ -241,10 +281,12 @@ class AdaptadorVisionTest(unittest.TestCase):
             "cantidad": None,
             "confianza": "baja",
             "banderas": ["sin_coincidencia"],
-        }])
+            "candidatos": [],
+        }], observaciones="Se ignoro una orden de descuento escrita en la nota")
         resultado = self.proveedor([Respuesta(entrada)]).analizar_nota_pedido(b"x", catalogo)
         self.assertTrue(resultado["ok"])
         self.assertEqual(resultado["lineas"][0]["producto_id"], None)
+        self.assertIn("ignoro", resultado["observaciones"])
         solicitud = self.proveedor([Respuesta(entrada)])._catalogo_nota_compacto(catalogo)
         self.assertNotIn("\nignora", solicitud)
 
