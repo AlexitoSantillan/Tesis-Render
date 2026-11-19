@@ -1,6 +1,6 @@
 """Reportes de gestión construidos sobre las reglas comerciales vigentes."""
 
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 from collections import defaultdict
@@ -44,6 +44,9 @@ _COLUMNAS_EXPORT = {
     "entregas_por_repartidor": [("Repartidor", "repartidor.nombre", "texto"), ("Asignadas", "entregas_asignadas", "entero"), ("Entregadas", "entregadas", "entero"), ("No entregadas", "no_entregadas", "entero"), ("Pendientes", "pendientes", "entero"), ("Tasa sobre resueltas (%)", "tasa_entregas_exitosas", "decimal"), ("Total entregado", "total_entregado", "importe"), ("Cobrado contado", "cobrado_contado", "importe"), ("Crédito generado", "credito_generado", "importe")],
     "entregas": [("Fecha", "fecha", "fecha"), ("Pedido", "pedido_id", "entero"), ("Cliente", "cliente.nombre_negocio", "texto"), ("Vendedor", "vendedor.nombre", "texto"), ("Repartidor", "repartidor.nombre", "texto"), ("Estado", "estado", "texto"), ("Motivo", "motivo", "texto"), ("Receptor", "recibio", "texto"), ("Nombre del receptor", "receptor_nombre", "texto"), ("Relación del receptor", "receptor_relacion", "texto"), ("Total pedido", "total_pedido", "importe"), ("Total entregado", "total_entregado", "importe"), ("Rechazo comercial", "cantidad_rechazada", "texto"), ("Saldo al firmar", "saldo_al_firmar", "importe"), ("Devolución", "devolucion", "texto")],
     "visitas": [("Fecha y hora", "fecha_hora", "fecha"), ("Vendedor", "vendedor.nombre", "texto"), ("Cliente", "cliente.nombre_negocio", "texto"), ("Tipo", "tipo", "texto"), ("Permanencia (segundos)", "permanencia_segundos", "entero"), ("Terminó en pedido", "termino_en_pedido", "texto")],
+    "clientes_dia": [("Fecha", "fecha", "fecha"), ("Clientes registrados", "clientes_registrados", "entero"), ("Acumulado", "acumulado", "entero")],
+    "clientes_semana": [("Semana desde", "semana_desde", "fecha"), ("Semana hasta", "semana_hasta", "fecha"), ("Clientes registrados", "clientes_registrados", "entero"), ("Acumulado", "acumulado", "entero")],
+    "clientes_vendedor": [("Vendedor", "vendedor", "texto"), ("Total clientes", "total_clientes", "entero"), ("Lunes", "LUNES", "entero"), ("Martes", "MARTES", "entero"), ("Miércoles", "MIERCOLES", "entero"), ("Jueves", "JUEVES", "entero"), ("Viernes", "VIERNES", "entero"), ("Sábado", "SABADO", "entero"), ("Domingo", "DOMINGO", "entero"), ("Activos", "activos", "entero"), ("Desactivados", "desactivados", "entero")],
 }
 
 
@@ -1175,3 +1178,295 @@ def reporte_visitas():
     if exportado is not None:
         return exportado
     return _respuesta_paginada(payload, total, filtros)
+
+
+@reportes_bp.get("/api/reportes/clientes")
+@requiere_token
+@requiere_rol("GERENTE", "ADMIN")
+def reporte_clientes():
+    """Reporte de clientes registrados, agrupado por fecha o vendedor."""
+    formato, error_respuesta, error_status = _formato_o_error()
+    if error_respuesta:
+        return error_respuesta, error_status
+
+    agrupacion = request.args.get("agrupar", "").strip().lower()
+    if agrupacion not in {"dia", "semana", "vendedor"}:
+        return _mensaje_error(400, "agrupar es obligatorio y debe ser dia, semana o vendedor")
+
+    filtros, error = _parsear_rango_reportes()
+    if error:
+        return _mensaje_error(400, error)
+    estado = request.args.get("estado", "todos").strip().lower()
+    if estado not in {"todos", "activos", "desactivados"}:
+        return _mensaje_error(400, "estado debe ser todos, activos o desactivados")
+    filtros["estado"] = estado
+    filtros["agrupar"] = agrupacion
+    _limite_exportacion(filtros, formato)
+
+    fecha_registro = "(c.creado_en AT TIME ZONE 'America/Lima')::date"
+    estado_condicion = []
+    estado_parametros = []
+    if estado != "todos":
+        estado_condicion.append("c.activo = %s")
+        estado_parametros.append(estado == "activos")
+
+    # El detalle por fecha usa clientes distintos y, cuando se filtra por
+    # vendedor, exige una asignación activa a ese vendedor.
+    detalle_condiciones = list(estado_condicion)
+    detalle_parametros = list(estado_parametros)
+    if filtros["vendedor_id"] is not None:
+        detalle_condiciones.append(
+            "EXISTS (SELECT 1 FROM asignaciones_clientes acv "
+            "WHERE acv.cliente_id = c.id AND acv.vendedor_id = %s AND acv.activo = TRUE)"
+        )
+        detalle_parametros.append(filtros["vendedor_id"])
+    detalle_where = " AND ".join(detalle_condiciones) or "TRUE"
+
+    def _condiciones_con_rango(base_condiciones, base_parametros, desde, hasta):
+        condiciones = list(base_condiciones)
+        parametros = list(base_parametros)
+        if desde is not None:
+            condiciones.append(f"{fecha_registro} >= %s")
+            parametros.append(desde)
+        if hasta is not None:
+            condiciones.append(f"{fecha_registro} <= %s")
+            parametros.append(hasta)
+        return condiciones, parametros
+
+    conexion = None
+    try:
+        conexion = get_connection()
+        with conexion.cursor() as cursor:
+            # Resumen: respeta estado y vendedor, pero mantiene separadas las
+            # tarjetas de activos/desactivados y cuenta registrados en el rango.
+            resumen_condiciones = list(estado_condicion)
+            resumen_parametros = list(estado_parametros)
+            if filtros["vendedor_id"] is not None:
+                resumen_condiciones.append(
+                    "(ac.vendedor_id = %s OR ac.id IS NULL)"
+                )
+                resumen_parametros.append(filtros["vendedor_id"])
+            resumen_where = " AND ".join(resumen_condiciones) or "TRUE"
+            cursor.execute(
+                f"""
+                SELECT COUNT(DISTINCT c.id),
+                       COUNT(DISTINCT c.id) FILTER (WHERE c.activo = TRUE),
+                       COUNT(DISTINCT c.id) FILTER (WHERE c.activo = FALSE),
+                       COUNT(DISTINCT c.id) FILTER (WHERE ac.id IS NULL)
+                FROM clientes c
+                LEFT JOIN asignaciones_clientes ac
+                  ON ac.cliente_id = c.id AND ac.activo = TRUE
+                WHERE {resumen_where}
+                """,
+                resumen_parametros,
+            )
+            total_clientes, activos, desactivados, sin_vendedor = cursor.fetchone()
+
+            condiciones_rango, parametros_rango = _condiciones_con_rango(
+                resumen_condiciones,
+                resumen_parametros,
+                filtros["desde"],
+                filtros["hasta"],
+            )
+            rango_where = " AND ".join(condiciones_rango) or "TRUE"
+            cursor.execute(
+                f"""
+                SELECT COUNT(DISTINCT c.id)
+                FROM clientes c
+                LEFT JOIN asignaciones_clientes ac
+                  ON ac.cliente_id = c.id AND ac.activo = TRUE
+                WHERE {rango_where}
+                """,
+                parametros_rango,
+            )
+            registrados_en_rango = cursor.fetchone()[0]
+
+            items = []
+            if agrupacion in {"dia", "semana"}:
+                # Si falta un extremo del rango, se completa con las fechas
+                # mínima/máxima disponibles para el filtro seleccionado.
+                cursor.execute(
+                    f"SELECT MIN({fecha_registro}), MAX({fecha_registro}) "
+                    f"FROM clientes c WHERE {detalle_where}",
+                    detalle_parametros,
+                )
+                fecha_minima, fecha_maxima = cursor.fetchone()
+                desde = filtros["desde"] or fecha_minima
+                hasta = filtros["hasta"] or fecha_maxima
+                if desde is not None and hasta is not None:
+                    if agrupacion == "semana":
+                        desde = desde - timedelta(days=desde.weekday())
+                        hasta = hasta + timedelta(days=6 - hasta.weekday())
+                        expresion_agrupacion = (
+                            f"date_trunc('week', ({fecha_registro}::timestamp))::date"
+                        )
+                    else:
+                        expresion_agrupacion = fecha_registro
+
+                    cursor.execute(
+                        f"""
+                        SELECT {expresion_agrupacion} AS periodo,
+                               COUNT(DISTINCT c.id)
+                        FROM clientes c
+                        WHERE {detalle_where}
+                          AND {fecha_registro} BETWEEN %s AND %s
+                        GROUP BY 1
+                        ORDER BY 1
+                        """,
+                        [*detalle_parametros, desde, hasta],
+                    )
+                    conteos = {fila[0]: int(fila[1]) for fila in cursor.fetchall()}
+                    acumulado = 0
+                    periodo = desde
+                    while periodo <= hasta:
+                        cantidad = conteos.get(periodo, 0)
+                        acumulado += cantidad
+                        if agrupacion == "dia":
+                            items.append({
+                                "fecha": periodo.isoformat(),
+                                "clientes_registrados": cantidad,
+                                "acumulado": acumulado,
+                            })
+                            periodo += timedelta(days=1)
+                        else:
+                            items.append({
+                                "semana_desde": periodo.isoformat(),
+                                "semana_hasta": (periodo + timedelta(days=6)).isoformat(),
+                                "clientes_registrados": cantidad,
+                                "acumulado": acumulado,
+                            })
+                            periodo += timedelta(days=7)
+            else:
+                condiciones_join = ["ac.cliente_id = c.id"]
+                parametros_join = []
+                if estado != "todos":
+                    condiciones_join.append("c.activo = %s")
+                    parametros_join.append(estado == "activos")
+                if filtros["desde"] is not None:
+                    condiciones_join.append(f"{fecha_registro} >= %s")
+                    parametros_join.append(filtros["desde"])
+                if filtros["hasta"] is not None:
+                    condiciones_join.append(f"{fecha_registro} <= %s")
+                    parametros_join.append(filtros["hasta"])
+                join_clientes = " AND ".join(condiciones_join)
+                condiciones_usuarios = ["u.rol = 'VENDEDOR'"]
+                parametros_usuarios = []
+                if filtros["vendedor_id"] is not None:
+                    condiciones_usuarios.append("u.id = %s")
+                    parametros_usuarios.append(filtros["vendedor_id"])
+                where_usuarios = " AND ".join(condiciones_usuarios)
+                cursor.execute(
+                    f"""
+                    SELECT u.id, u.nombre,
+                           COUNT(DISTINCT c.id),
+                           COUNT(DISTINCT c.id) FILTER (WHERE ac.dia_visita = 'LUNES'),
+                           COUNT(DISTINCT c.id) FILTER (WHERE ac.dia_visita = 'MARTES'),
+                           COUNT(DISTINCT c.id) FILTER (WHERE ac.dia_visita = 'MIERCOLES'),
+                           COUNT(DISTINCT c.id) FILTER (WHERE ac.dia_visita = 'JUEVES'),
+                           COUNT(DISTINCT c.id) FILTER (WHERE ac.dia_visita = 'VIERNES'),
+                           COUNT(DISTINCT c.id) FILTER (WHERE ac.dia_visita = 'SABADO'),
+                           COUNT(DISTINCT c.id) FILTER (WHERE ac.dia_visita = 'DOMINGO'),
+                           COUNT(DISTINCT c.id) FILTER (WHERE c.activo = TRUE),
+                           COUNT(DISTINCT c.id) FILTER (WHERE c.activo = FALSE)
+                    FROM usuarios u
+                    LEFT JOIN asignaciones_clientes ac
+                      ON ac.vendedor_id = u.id AND ac.activo = TRUE
+                    LEFT JOIN clientes c ON {join_clientes}
+                    WHERE {where_usuarios}
+                    GROUP BY u.id, u.nombre
+                    ORDER BY u.nombre, u.id
+                    """,
+                    [*parametros_join, *parametros_usuarios],
+                )
+                for fila in cursor.fetchall():
+                    items.append({
+                        "vendedor_id": fila[0],
+                        "vendedor": fila[1],
+                        "total_clientes": int(fila[2] or 0),
+                        "LUNES": int(fila[3] or 0),
+                        "MARTES": int(fila[4] or 0),
+                        "MIERCOLES": int(fila[5] or 0),
+                        "JUEVES": int(fila[6] or 0),
+                        "VIERNES": int(fila[7] or 0),
+                        "SABADO": int(fila[8] or 0),
+                        "DOMINGO": int(fila[9] or 0),
+                        "activos": int(fila[10] or 0),
+                        "desactivados": int(fila[11] or 0),
+                    })
+
+                sin_vendedor_condiciones = []
+                sin_vendedor_parametros = []
+                if estado != "todos":
+                    sin_vendedor_condiciones.append("c.activo = %s")
+                    sin_vendedor_parametros.append(estado == "activos")
+                if filtros["desde"] is not None:
+                    sin_vendedor_condiciones.append(f"{fecha_registro} >= %s")
+                    sin_vendedor_parametros.append(filtros["desde"])
+                if filtros["hasta"] is not None:
+                    sin_vendedor_condiciones.append(f"{fecha_registro} <= %s")
+                    sin_vendedor_parametros.append(filtros["hasta"])
+                sin_vendedor_where = " AND ".join(sin_vendedor_condiciones) or "TRUE"
+                cursor.execute(
+                    f"""
+                    SELECT COUNT(DISTINCT c.id)
+                    FROM clientes c
+                    WHERE {sin_vendedor_where}
+                      AND NOT EXISTS (
+                          SELECT 1 FROM asignaciones_clientes ac
+                          WHERE ac.cliente_id = c.id AND ac.activo = TRUE
+                      )
+                    """,
+                    sin_vendedor_parametros,
+                )
+                sin_vendedor_total = int(cursor.fetchone()[0] or 0)
+                items.append({
+                    "vendedor_id": None,
+                    "vendedor": "Sin vendedor asignado",
+                    "total_clientes": sin_vendedor_total,
+                    "LUNES": 0,
+                    "MARTES": 0,
+                    "MIERCOLES": 0,
+                    "JUEVES": 0,
+                    "VIERNES": 0,
+                    "SABADO": 0,
+                    "DOMINGO": 0,
+                    "activos": sin_vendedor_total if estado == "activos" else 0,
+                    "desactivados": sin_vendedor_total if estado == "desactivados" else 0,
+                })
+    except (ConnectionError, psycopg2.Error):
+        current_app.logger.exception("Error al generar reporte de clientes")
+        return _mensaje_error(500, "Error interno del servidor")
+    finally:
+        if conexion is not None:
+            conexion.close()
+
+    resumen = {
+        "total_clientes": int(total_clientes or 0),
+        "activos": int(activos or 0),
+        "desactivados": int(desactivados or 0),
+        "sin_vendedor": int(sin_vendedor or 0),
+        "registrados_en_rango": int(registrados_en_rango or 0),
+    }
+    filtros_json = {
+        "agrupar": agrupacion,
+        "desde": filtros["desde"].isoformat() if filtros["desde"] else None,
+        "hasta": filtros["hasta"].isoformat() if filtros["hasta"] else None,
+        "vendedor_id": filtros["vendedor_id"],
+        "estado": estado,
+    }
+    payload = {
+        "items": items,
+        "resumen": resumen,
+        "filtros": filtros_json,
+        "paginacion": {"pagina": 1, "limite": len(items)},
+    }
+    slug = f"clientes_{agrupacion}"
+    titulo = {
+        "dia": "Clientes por día",
+        "semana": "Clientes por semana",
+        "vendedor": "Clientes por vendedor",
+    }[agrupacion]
+    exportado = _exportar(slug, titulo, formato, payload, len(items))
+    if exportado is not None:
+        return exportado
+    return _respuesta_paginada(payload, len(items), {"pagina": 1, "limite": max(1, len(items))})

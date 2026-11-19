@@ -57,6 +57,9 @@ _ETIQUETAS_RESUMEN = {
     "total_entregado": "Total entregado", "devoluciones_por_recibir": "Devoluciones por recibir",
     "total_visitas": "Visitas", "con_pedido": "Con pedido", "sin_pedido": "Sin pedido",
     "permanencia_promedio_segundos": "Permanencia promedio (segundos)",
+    "total_clientes": "Total de clientes", "activos": "Activos",
+    "desactivados": "Desactivados", "sin_vendedor": "Sin vendedor",
+    "registrados_en_rango": "Registrados en el rango",
 }
 _ESTADOS_COLOR = {
     "VENCIDA": "#b42318", "AGOTADO": "#b42318", "VENCIDO": "#b42318",
@@ -152,7 +155,10 @@ def _resumen_tarjetas(resumen, estilos):
         if isinstance(valor, dict):
             continue
         etiqueta = _ETIQUETAS_RESUMEN.get(clave, clave.replace("_", " ").capitalize())
-        es_importe = "segundos" not in clave and any(
+        es_importe = clave not in {
+            "total_clientes", "activos", "desactivados", "sin_vendedor",
+            "registrados_en_rango",
+        } and "segundos" not in clave and any(
             palabra in clave for palabra in (
                 "total", "promedio", "deuda", "cobrado", "credito", "contado",
                 "mayor", "menor", "vendido", "entregado", "cajas",

@@ -13,6 +13,8 @@ function mostrarErrorReporte(mensaje) { const nodo = $r("reportes-error"); nodo.
 function limpiarErrorReporte() { $r("reportes-error").textContent = ""; $r("reportes-error").classList.add("d-none"); }
 function parametrosReporte() { const parametros = new URLSearchParams({limite: "20", pagina: String(reportesPagina)}); [["desde", "reportes-desde"], ["hasta", "reportes-hasta"], ["vendedor_id", "reportes-vendedor"]].forEach(([clave, id]) => { if ($r(id).value) parametros.set(clave, $r(id).value); }); return parametros; }
 function parametrosVisitas() { const parametros = parametrosReporte(); const tipo = $r("visitas-tipo").value; if (tipo) parametros.set("tipo", tipo); return parametros; }
+function parametrosClientes() { const parametros = parametrosReporte(); parametros.set("agrupar", $r("clientes-agrupar").value); parametros.set("estado", $r("clientes-estado").value); return parametros; }
+function fechaClienteReporte(valor) { if (!valor) return "—"; const texto = String(valor); const coincidencia = texto.match(/^(\d{4})-(\d{2})-(\d{2})/); return coincidencia ? `${coincidencia[3]}/${coincidencia[2]}/${coincidencia[1]}` : fechaReporte(valor); }
 function limpiarFilas(nodo) { nodo.replaceChildren(); }
 function insignia(texto, clase) { const nodo = document.createElement("span"); nodo.className = `badge ${clase}`; nodo.textContent = texto || "—"; return nodo; }
 function estadoClaseReporte(estado) { return {AGOTADO: "text-bg-danger", VENCIDO: "text-bg-danger", BAJO_MINIMO: "text-bg-warning", REPONER: "text-bg-warning", POR_VENCER: "text-bg-warning", OK: "text-bg-success", VIGENTE: "text-bg-success"}[estado] || "text-bg-secondary"; }
@@ -44,6 +46,34 @@ function pintarEntregasRepartidor(items) { const cuerpo = $r("entregas-repartido
 function pintarEntregasDetalle(items) { const cuerpo = $r("entregas-detalle-cuerpo"); limpiarFilas(cuerpo); (items || []).forEach((item) => { const fila = document.createElement("tr"); [fechaReporte(item.fecha), item.pedido_id, item.cliente?.nombre_negocio, item.vendedor?.nombre, item.repartidor?.nombre, item.recibio].forEach((valor) => { const celda = document.createElement("td"); celda.textContent = String(valor ?? "—"); fila.appendChild(celda); }); const estado = document.createElement("td"); estado.appendChild(insignia(item.estado, item.estado === "ENTREGADO" ? "text-bg-success" : (item.estado === "NO_ENTREGADO" ? "text-bg-danger" : "text-bg-info"))); fila.appendChild(estado); [dineroReporte(item.total_pedido), dineroReporte(item.total_entregado)].forEach((valor) => { const celda = document.createElement("td"); celda.textContent = valor; fila.appendChild(celda); }); const rechazo = document.createElement("td"); (item.cantidad_rechazada || []).forEach((parte, indice) => { if (indice) rechazo.appendChild(document.createTextNode(" · ")); rechazo.appendChild(document.createTextNode(`${parte.producto}: ${parte.cantidad.texto}`)); }); rechazo.textContent = rechazo.textContent || "—"; fila.appendChild(rechazo); const devolucion = document.createElement("td"); devolucion.appendChild(insignia(item.devolucion || "—", item.devolucion === "POR_RECIBIR" ? "text-bg-warning" : "text-bg-success")); fila.appendChild(devolucion); cuerpo.appendChild(fila); }); $r("entregas-detalle-vacio").classList.toggle("d-none", (items || []).length > 0); }
 function pintarResumenVisitas(resumen) { const r = resumen || {}; $r("visitas-resumen-total").textContent = String(r.total_visitas || 0); $r("visitas-resumen-con-pedido").textContent = String(r.con_pedido || 0); $r("visitas-resumen-sin-pedido").textContent = String(r.sin_pedido || 0); $r("visitas-resumen-permanencia").textContent = r.permanencia_promedio_segundos == null ? "—" : `${Number(r.permanencia_promedio_segundos).toFixed(2)} s`; }
 function pintarVisitas(items) { const cuerpo = $r("visitas-cuerpo"); limpiarFilas(cuerpo); (items || []).forEach((item) => { const fila = document.createElement("tr"); const valores = [fechaReporte(item.fecha_hora), item.vendedor?.nombre, item.cliente?.nombre_negocio, item.tipo, item.permanencia_segundos == null ? "—" : `${item.permanencia_segundos} s`, item.termino_en_pedido ? "Sí" : "No"]; valores.forEach((valor) => { const celda = document.createElement("td"); celda.textContent = String(valor ?? "—"); fila.appendChild(celda); }); const tipo = fila.children[3]; tipo.replaceChildren(insignia(item.tipo || "—", item.tipo === "PEDIDO" ? "text-bg-info" : (item.tipo === "PERMANENCIA" ? "text-bg-success" : "text-bg-secondary"))); cuerpo.appendChild(fila); }); $r("visitas-vacio").classList.toggle("d-none", (items || []).length > 0); }
+function pintarResumenClientes(resumen) { const r = resumen || {}; $r("clientes-resumen-total").textContent = String(r.total_clientes || 0); $r("clientes-resumen-activos").textContent = String(r.activos || 0); $r("clientes-resumen-desactivados").textContent = String(r.desactivados || 0); $r("clientes-resumen-sin-vendedor").textContent = String(r.sin_vendedor || 0); $r("clientes-resumen-rango").textContent = String(r.registrados_en_rango || 0); }
+function pintarClientes(datos) {
+    const cabeza = $r("clientes-cabeza");
+    const cuerpo = $r("clientes-cuerpo");
+    cabeza.replaceChildren();
+    cuerpo.replaceChildren();
+    const agrupacion = $r("clientes-agrupar").value;
+    const columnas = agrupacion === "dia"
+        ? ["Fecha", "Clientes registrados", "Acumulado"]
+        : (agrupacion === "semana"
+            ? ["Semana desde", "Semana hasta", "Clientes registrados", "Acumulado"]
+            : ["Vendedor", "Total clientes", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo", "Activos", "Desactivados"]);
+    const filaCabeza = document.createElement("tr");
+    columnas.forEach((texto) => { const th = document.createElement("th"); th.scope = "col"; th.textContent = texto; filaCabeza.appendChild(th); });
+    cabeza.appendChild(filaCabeza);
+    (datos.items || []).forEach((item) => {
+        const fila = document.createElement("tr");
+        const valores = agrupacion === "dia"
+            ? [fechaClienteReporte(item.fecha), item.clientes_registrados, item.acumulado]
+            : (agrupacion === "semana"
+                ? [fechaClienteReporte(item.semana_desde), fechaClienteReporte(item.semana_hasta), item.clientes_registrados, item.acumulado]
+                : [item.vendedor, item.total_clientes, item.LUNES, item.MARTES, item.MIERCOLES, item.JUEVES, item.VIERNES, item.SABADO, item.DOMINGO, item.activos, item.desactivados]);
+        valores.forEach((valor) => { const celda = document.createElement("td"); celda.textContent = String(valor ?? "—"); fila.appendChild(celda); });
+        cuerpo.appendChild(fila);
+    });
+    $r("clientes-vacio").classList.toggle("d-none", (datos.items || []).length > 0);
+    $r("clientes-nota-vendedor").classList.toggle("d-none", agrupacion !== "vendedor");
+}
 function pintarPaginacionGenerica(listaId, mostrandoId, total, atributo) { const lista = $r(listaId); lista.replaceChildren(); const paginas = Math.max(1, Math.ceil(total / 20)); [reportesPagina - 1, reportesPagina, reportesPagina + 1].filter((n) => n >= 1 && n <= paginas).forEach((n) => { const li = document.createElement("li"); li.className = `page-item ${n === reportesPagina ? "active" : ""}`; const b = document.createElement("button"); b.type = "button"; b.className = "page-link"; b.dataset[atributo] = String(n); b.textContent = String(n); li.appendChild(b); lista.appendChild(li); }); const inicio = total ? ((reportesPagina - 1) * 20) + 1 : 0; const fin = Math.min(reportesPagina * 20, total); $r(mostrandoId).textContent = total ? `Mostrando ${inicio}-${fin} de ${total}` : "0 resultados"; }
 
 async function cargarVentas() { const parametros = parametrosReporte(); const respuesta = await fetchConToken(`/api/reportes/ventas?${parametros.toString()}`); if (!respuesta.ok) throw new Error(await mensajeReporte(respuesta, "No se pudo cargar el reporte de ventas.")); const datos = await respuesta.json(); reportesTotal = Number(respuesta.headers.get("X-Total-Resultados") || 0); pintarResumenReporte(datos.resumen || {}); pintarVentas(datos.items || []); pintarPaginacionReporte(); const vendedores = new URLSearchParams(); if ($r("reportes-desde").value) vendedores.set("desde", $r("reportes-desde").value); if ($r("reportes-hasta").value) vendedores.set("hasta", $r("reportes-hasta").value); if ($r("reportes-vendedor").value) vendedores.set("vendedor_id", $r("reportes-vendedor").value); const respuestaVendedores = await fetchConToken(`/api/reportes/ventas-por-vendedor?${vendedores.toString()}`); if (!respuestaVendedores.ok) throw new Error(await mensajeReporte(respuestaVendedores, "No se pudo cargar ventas por vendedor.")); pintarVendedores((await respuestaVendedores.json()).items || []); }
@@ -53,7 +83,8 @@ async function cargarLotes() { const respuesta = await fetchConToken(`/api/repor
 async function cargarCobranza() { const p = parametrosReporte(); const deudasResp = await fetchConToken(`/api/reportes/cobranza/deudas?${p.toString()}`); if (!deudasResp.ok) throw new Error(await mensajeReporte(deudasResp, "No se pudo cargar las deudas.")); const deudas = await deudasResp.json(); const cobrosResp = await fetchConToken(`/api/reportes/cobranza/cobros?${p.toString()}`); if (!cobrosResp.ok) throw new Error(await mensajeReporte(cobrosResp, "No se pudo cargar los cobros.")); const cobros = await cobrosResp.json(); pintarResumenCobranza(deudas, cobros); pintarDeudas(deudas.items || []); pintarCobros(cobros.items || []); pintarPaginacionGenerica("cobranza-deudas-paginacion", "cobranza-deudas-mostrando", Number(deudasResp.headers.get("X-Total-Resultados") || 0), "paginaDeudas"); pintarPaginacionGenerica("cobranza-cobros-paginacion", "cobranza-cobros-mostrando", Number(cobrosResp.headers.get("X-Total-Resultados") || 0), "paginaCobros"); }
 async function cargarEntregas() { const p = parametrosReporte(); const repResp = await fetchConToken(`/api/reportes/entregas/por-repartidor?${p.toString()}`); if (!repResp.ok) throw new Error(await mensajeReporte(repResp, "No se pudo cargar entregas por repartidor.")); const detalleResp = await fetchConToken(`/api/reportes/entregas?${p.toString()}`); if (!detalleResp.ok) throw new Error(await mensajeReporte(detalleResp, "No se pudo cargar el detalle de entregas.")); const rep = await repResp.json(); const detalle = await detalleResp.json(); pintarEntregasRepartidor(rep.items || []); pintarEntregasDetalle(detalle.items || []); pintarResumenEntregas(detalle); pintarPaginacionGenerica("entregas-detalle-paginacion", "entregas-detalle-mostrando", Number(detalleResp.headers.get("X-Total-Resultados") || 0), "paginaEntregas"); }
 async function cargarVisitas() { const parametros = parametrosVisitas(); const respuesta = await fetchConToken(`/api/reportes/visitas?${parametros.toString()}`); if (!respuesta.ok) throw new Error(await mensajeReporte(respuesta, "No se pudo cargar el reporte de visitas.")); const datos = await respuesta.json(); pintarResumenVisitas(datos.resumen || {}); pintarVisitas(datos.items || []); pintarPaginacionGenerica("visitas-paginacion", "visitas-mostrando", Number(respuesta.headers.get("X-Total-Resultados") || 0), "paginaVisitas"); }
-async function cargarReportes() { limpiarErrorReporte(); $r("reportes-cargando").classList.remove("d-none"); try { if (reportesSeccion === "stock") await cargarStock(); else if (reportesSeccion === "por-producto") await cargarProductos(); else if (reportesSeccion === "cobranza") await cargarCobranza(); else if (reportesSeccion === "entregas") await cargarEntregas(); else if (reportesSeccion === "visitas") await cargarVisitas(); else if (["ventas", "vendedores"].includes(reportesSeccion)) await cargarVentas(); } catch (error) { pintarVentas([]); pintarVendedores([]); if ($r("reporte-productos-cuerpo")) pintarProductos([]); if ($r("visitas-cuerpo")) pintarVisitas([]); mostrarErrorReporte(error.message || "No se pudo cargar el reporte."); } finally { $r("reportes-cargando").classList.add("d-none"); } }
+async function cargarClientes() { const parametros = parametrosClientes(); const respuesta = await fetchConToken(`/api/reportes/clientes?${parametros.toString()}`); if (!respuesta.ok) throw new Error(await mensajeReporte(respuesta, "No se pudo cargar el reporte de clientes.")); const datos = await respuesta.json(); pintarResumenClientes(datos.resumen || {}); pintarClientes(datos); }
+async function cargarReportes() { limpiarErrorReporte(); $r("reportes-cargando").classList.remove("d-none"); try { if (reportesSeccion === "stock") await cargarStock(); else if (reportesSeccion === "por-producto") await cargarProductos(); else if (reportesSeccion === "cobranza") await cargarCobranza(); else if (reportesSeccion === "entregas") await cargarEntregas(); else if (reportesSeccion === "visitas") await cargarVisitas(); else if (reportesSeccion === "clientes") await cargarClientes(); else if (["ventas", "vendedores"].includes(reportesSeccion)) await cargarVentas(); } catch (error) { pintarVentas([]); pintarVendedores([]); if ($r("reporte-productos-cuerpo")) pintarProductos([]); if ($r("visitas-cuerpo")) pintarVisitas([]); if ($r("clientes-cuerpo")) pintarClientes({items: []}); mostrarErrorReporte(error.message || "No se pudo cargar el reporte."); } finally { $r("reportes-cargando").classList.add("d-none"); } }
 function aplicarEstiloTab(id, activo) { const boton = $r(id); boton.classList.toggle("active", activo); boton.classList.toggle("btn-vino", activo); boton.classList.toggle("btn-outline-secondary", !activo); boton.setAttribute("aria-selected", String(activo)); }
 function seleccionarSeccion(seccion) {
     const secciones = {
@@ -64,6 +95,7 @@ function seleccionarSeccion(seccion) {
         cobranza: {panel: "reporte-panel-cobranza", resumen: "reportes-resumen-cobranza"},
         entregas: {panel: "reporte-panel-entregas", resumen: "reportes-resumen-entregas"},
         visitas: {tab: "reporte-tab-visitas", panel: "reporte-panel-visitas", resumen: "reportes-resumen-visitas"},
+        clientes: {tab: "reporte-tab-clientes", panel: "reporte-panel-clientes", resumen: "reportes-resumen-clientes"},
     };
     const actual = secciones[seccion] ? seccion : "ventas";
     reportesSeccion = actual;
@@ -86,12 +118,13 @@ function parametrosExportacion(slug) {
     const desde = $r("reportes-desde").value;
     const hasta = $r("reportes-hasta").value;
     const vendedor = $r("reportes-vendedor").value;
-    if (["ventas", "ventas-por-vendedor", "ventas-por-producto", "cobranza/deudas", "cobranza/cobros", "entregas/por-repartidor", "entregas", "visitas"].includes(slug)) {
+    if (["ventas", "ventas-por-vendedor", "ventas-por-producto", "cobranza/deudas", "cobranza/cobros", "entregas/por-repartidor", "entregas", "visitas", "clientes"].includes(slug)) {
         if (desde) parametros.set("desde", desde);
         if (hasta) parametros.set("hasta", hasta);
     }
-    if (vendedor && ["ventas", "ventas-por-vendedor", "ventas-por-producto", "cobranza/deudas", "cobranza/cobros", "entregas", "visitas"].includes(slug)) parametros.set("vendedor_id", vendedor);
+    if (vendedor && ["ventas", "ventas-por-vendedor", "ventas-por-producto", "cobranza/deudas", "cobranza/cobros", "entregas", "visitas", "clientes"].includes(slug)) parametros.set("vendedor_id", vendedor);
     if (slug === "visitas" && $r("visitas-tipo").value) parametros.set("tipo", $r("visitas-tipo").value);
+    if (slug === "clientes") { parametros.set("agrupar", $r("clientes-agrupar").value); parametros.set("estado", $r("clientes-estado").value); }
     if (slug === "lotes-por-vencer") parametros.set("dias", String(lotesDias));
     return parametros;
 }
@@ -128,7 +161,7 @@ document.addEventListener("DOMContentLoaded", () => {
     if (reportesSeccion === "por-vendedor") reportesSeccion = "vendedores";
     seleccionarSeccion(reportesSeccion);
     cargarVendedoresReportes().finally(() => {
-        if (["ventas", "vendedores", "por-producto", "stock", "cobranza", "entregas", "visitas"].includes(reportesSeccion)) cargarReportes();
+        if (["ventas", "vendedores", "por-producto", "stock", "cobranza", "entregas", "visitas", "clientes"].includes(reportesSeccion)) cargarReportes();
     });
     ["reportes-desde", "reportes-hasta", "reportes-vendedor"].forEach((id) => $r(id).addEventListener("change", () => { reportesPagina = 1; cargarReportes(); }));
     $r("visitas-tipo").addEventListener("change", () => { reportesPagina = 1; cargarVisitas(); });
@@ -139,6 +172,9 @@ document.addEventListener("DOMContentLoaded", () => {
     $r("reporte-tab-productos").addEventListener("click", () => { seleccionarSeccion("por-producto"); cargarReportes(); });
     $r("reporte-tab-vendedores").addEventListener("click", () => { seleccionarSeccion("vendedores"); cargarReportes(); });
     $r("reporte-tab-visitas").addEventListener("click", () => { seleccionarSeccion("visitas"); cargarReportes(); });
+    $r("reporte-tab-clientes").addEventListener("click", () => { seleccionarSeccion("clientes"); cargarReportes(); });
+    $r("clientes-agrupar").addEventListener("change", () => cargarClientes());
+    $r("clientes-estado").addEventListener("change", () => cargarClientes());
     $r("stock-tab-actual").addEventListener("click", () => { aplicarEstiloTab("stock-tab-actual", true); aplicarEstiloTab("stock-tab-vencer", false); $r("stock-panel-actual").classList.remove("d-none"); $r("stock-panel-vencer").classList.add("d-none"); cargarStock(); });
     $r("stock-tab-vencer").addEventListener("click", () => { aplicarEstiloTab("stock-tab-actual", false); aplicarEstiloTab("stock-tab-vencer", true); $r("stock-panel-actual").classList.add("d-none"); $r("stock-panel-vencer").classList.remove("d-none"); cargarLotes(); });
     $r("cobranza-tab-deudas").addEventListener("click", () => { aplicarEstiloTab("cobranza-tab-deudas", true); aplicarEstiloTab("cobranza-tab-cobros", false); $r("cobranza-panel-deudas").classList.remove("d-none"); $r("cobranza-panel-cobros").classList.add("d-none"); cargarCobranza(); });
