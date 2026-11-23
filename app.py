@@ -14,6 +14,7 @@ from routes.dashboard_resumen_routes import dashboard_resumen_bp
 from routes.ingresos_routes import ingresos_bp
 from routes.entregas_routes import entregas_bp
 from routes.pedidos_routes import pedidos_bp
+from routes.pedido_foto_routes import pedido_foto_bp
 from routes.productos_routes import productos_bp
 from routes.proveedores_routes import proveedores_bp
 from routes.compras_routes import compras_bp
@@ -41,6 +42,7 @@ app.register_blueprint(dashboard_resumen_bp)
 app.register_blueprint(ingresos_bp)
 app.register_blueprint(entregas_bp)
 app.register_blueprint(pedidos_bp)
+app.register_blueprint(pedido_foto_bp)
 app.register_blueprint(productos_bp)
 app.register_blueprint(proveedores_bp)
 app.register_blueprint(compras_bp)
