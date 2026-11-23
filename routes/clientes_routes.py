@@ -118,6 +118,20 @@ def _parsear_filtros_gestion():
         if dia_visita not in DIAS_VISITA_VALIDOS:
             return None, "dia_visita debe ser un día de LUNES a DOMINGO"
 
+    filtros_ids = {}
+    for nombre_filtro in ("zona_id", "ruta_id"):
+        valor = request.args.get(nombre_filtro)
+        if valor in (None, ""):
+            filtros_ids[nombre_filtro] = None
+            continue
+        try:
+            valor = int(valor)
+        except (TypeError, ValueError):
+            return None, f"{nombre_filtro} debe ser un entero positivo"
+        if valor <= 0:
+            return None, f"{nombre_filtro} debe ser un entero positivo"
+        filtros_ids[nombre_filtro] = valor
+
     documento = request.args.get("documento", "").strip().lower()
     if documento and documento not in {"sin_documento", "dni", "ruc"}:
         return None, "documento debe ser sin_documento, dni o ruc"
@@ -146,6 +160,7 @@ def _parsear_filtros_gestion():
         "vendedor_id": vendedor_id,
         "sin_asignar": sin_asignar,
         "dia_visita": dia_visita,
+        **filtros_ids,
         "documento": documento or None,
         "q": q,
         "pagina": pagina,
@@ -168,6 +183,12 @@ def _condiciones_gestion(filtros, incluir_estado=True):
     if filtros["dia_visita"] is not None:
         condiciones.append("ac.dia_visita = %s")
         parametros.append(filtros["dia_visita"])
+    if filtros.get("zona_id") is not None:
+        condiciones.append("z.id = %s")
+        parametros.append(filtros["zona_id"])
+    if filtros.get("ruta_id") is not None:
+        condiciones.append("r.id = %s")
+        parametros.append(filtros["ruta_id"])
     if filtros.get("documento") is not None:
         valor_documento = filtros["documento"].upper()
         condiciones.append("c.tipo_documento = %s")
@@ -201,6 +222,10 @@ def _serializar_cliente_gestion(fila):
         vendedor_nombre,
         dia_visita,
         asignacion_id,
+        zona_id,
+        zona_nombre,
+        ruta_id,
+        ruta_nombre,
         tipo_documento,
         numero_documento,
         razon_social,
@@ -229,6 +254,8 @@ def _serializar_cliente_gestion(fila):
         ),
         "dia_visita": dia_visita,
         "asignacion_id": asignacion_id,
+        "zona": {"id": zona_id, "nombre": zona_nombre} if zona_id is not None else None,
+        "ruta_detalle": {"id": ruta_id, "nombre": ruta_nombre} if ruta_id is not None else None,
         "tipo_documento": tipo_documento,
         "numero_documento": numero_documento,
         "razon_social": razon_social,
@@ -247,6 +274,10 @@ def _importe_cliente(valor):
 
 def _fecha_iso(valor):
     return valor.isoformat() if valor is not None else None
+
+
+def _dia_actual_lima():
+    return DIAS_VISITA_ORDEN[ahora_lima().weekday()]
 
 
 DOCUMENTOS_TIPOS = {"SIN_DOCUMENTO", "DNI", "RUC"}
@@ -367,6 +398,22 @@ def crear_cliente():
     latitud = datos.get("latitud")
     longitud = datos.get("longitud")
     foto_url = datos.get("foto_url")
+    ruta_id = datos.get("ruta_id")
+    usa_ruta = "ruta_id" in datos and ruta_id is not None
+    if not usa_ruta:
+        return jsonify({"codigo": "RUTA_REQUERIDA", "mensaje": "ruta_id es obligatorio: selecciona una ruta asignada"}), 400
+
+    if usa_ruta:
+        try:
+            if isinstance(ruta_id, bool):
+                raise ValueError
+            if isinstance(ruta_id, float) and not ruta_id.is_integer():
+                raise ValueError
+            ruta_id = int(ruta_id)
+            if ruta_id <= 0:
+                raise ValueError
+        except (TypeError, ValueError):
+            return jsonify({"mensaje": "ruta_id debe ser un entero positivo"}), 400
 
     if isinstance(dia_visita, str):
         dia_visita = dia_visita.strip().upper()
@@ -374,7 +421,7 @@ def crear_cliente():
     if (
         not isinstance(nombre_negocio, str)
         or not nombre_negocio.strip()
-        or dia_visita not in DIAS_VISITA_VALIDOS
+        or (usa_ruta and dia_visita is not None and dia_visita not in DIAS_VISITA_VALIDOS)
         or not es_coordenada_valida(latitud)
         or not es_coordenada_valida(longitud)
         or (foto_url is not None and not isinstance(foto_url, str))
@@ -401,6 +448,91 @@ def crear_cliente():
     try:
         conexion = get_connection()
         with conexion.cursor() as cursor:
+            ruta_nombre = None
+            fecha_inicio = None
+            if usa_ruta:
+                cursor.execute(
+                    """
+                    SELECT r.nombre, r.activo, z.activo
+                    FROM rutas AS r
+                    JOIN zonas AS z ON z.id = r.zona_id
+                    WHERE r.id = %s
+                    FOR SHARE
+                    """,
+                    (ruta_id,),
+                )
+                ruta = cursor.fetchone()
+                if ruta is None:
+                    return jsonify({
+                        "codigo": "RUTA_NO_ASIGNADA",
+                        "mensaje": "La ruta no existe o no está asignada a este vendedor",
+                    }), 409
+                ruta_nombre, ruta_activa, zona_activa = ruta
+                if not ruta_activa:
+                    return jsonify({
+                        "codigo": "RUTA_INACTIVA",
+                        "mensaje": "La ruta seleccionada está inactiva",
+                    }), 409
+                if not zona_activa:
+                    return jsonify({
+                        "codigo": "ZONA_INACTIVA",
+                        "mensaje": "La zona de la ruta seleccionada está inactiva",
+                    }), 409
+
+                cursor.execute(
+                    """
+                    SELECT id, dia_visita
+                    FROM ruta_vendedores
+                    WHERE ruta_id = %s
+                      AND vendedor_id = %s
+                      AND activo = TRUE
+                    ORDER BY id
+                    """,
+                    (ruta_id, vendedor_id),
+                )
+                asignaciones_ruta = cursor.fetchall()
+                if not asignaciones_ruta:
+                    return jsonify({
+                        "codigo": "RUTA_NO_ASIGNADA",
+                        "mensaje": "No tienes esa ruta asignada actualmente",
+                    }), 409
+
+                dia_hoy = _dia_actual_lima()
+                cursor.execute(
+                    """
+                    SELECT rv.dia_visita
+                    FROM ruta_vendedores AS rv
+                    JOIN rutas AS r ON r.id = rv.ruta_id AND r.activo = TRUE
+                    JOIN zonas AS z ON z.id = r.zona_id AND z.activo = TRUE
+                    WHERE rv.vendedor_id = %s AND rv.activo = TRUE
+                    """,
+                    (vendedor_id,),
+                )
+                dias_hoy = {fila[0] for fila in cursor.fetchall() if fila[0] == dia_hoy}
+                if not dias_hoy:
+                    return jsonify({
+                        "mensaje": f"Hoy ({dia_hoy}) no tienes una ruta asignada. No puedes registrar clientes hoy.",
+                    }), 409
+                if not any(fila[1] == dia_hoy for fila in asignaciones_ruta):
+                    dia_ruta = asignaciones_ruta[0][1]
+                    return jsonify({
+                        "codigo": "RUTA_FUERA_DE_DIA",
+                        "mensaje": f"Hoy es {dia_hoy} y esa ruta es de {dia_ruta}. Solo puedes registrar clientes en la ruta del día.",
+                    }), 409
+                if dia_visita is None:
+                    dia_visita = dia_hoy
+                elif not any(fila[1] == dia_visita for fila in asignaciones_ruta):
+                    return jsonify({
+                        "codigo": "RUTA_NO_ASIGNADA",
+                        "mensaje": f"La ruta no está asignada a este vendedor el día {dia_visita}",
+                    }), 409
+                if dia_visita != dia_hoy:
+                    return jsonify({
+                        "codigo": "RUTA_FUERA_DE_DIA",
+                        "mensaje": f"Hoy es {dia_hoy} y esa ruta es de {dia_visita}. Solo puedes registrar clientes en la ruta del día.",
+                    }), 409
+                fecha_inicio = ahora_lima().date()
+
             duplicado = _buscar_documento_duplicado(
                 cursor,
                 documento["tipo_documento"],
@@ -431,7 +563,7 @@ def crear_cliente():
                     datos.get("representante"),
                     datos.get("telefono"),
                     datos.get("direccion"),
-                    datos.get("ruta"),
+                    ruta_nombre if usa_ruta else datos.get("ruta"),
                     float(latitud),
                     float(longitud),
                     foto_url,
@@ -445,11 +577,11 @@ def crear_cliente():
             cursor.execute(
                 """
                 INSERT INTO asignaciones_clientes (
-                    cliente_id, vendedor_id, dia_visita, activo
+                    cliente_id, vendedor_id, dia_visita, fecha_inicio, activo, ruta_id
                 )
-                VALUES (%s, %s, %s, TRUE)
+                VALUES (%s, %s, %s, COALESCE(%s, CURRENT_DATE), TRUE, %s)
                 """,
-                (cliente_id, vendedor_id, dia_visita),
+                 (cliente_id, vendedor_id, dia_visita, fecha_inicio, ruta_id),
             )
         conexion.commit()
     except (ConnectionError, psycopg2.Error):
@@ -465,6 +597,7 @@ def crear_cliente():
             "cliente_id": cliente_id,
             "nombre_negocio": nombre_creado,
             "dia_visita": dia_visita,
+            "ruta_id": ruta_id,
             **documento,
         }
     ), 201
@@ -558,6 +691,8 @@ def gestionar_clientes():
         FROM clientes AS c
         LEFT JOIN asignaciones_clientes AS ac
             ON ac.cliente_id = c.id AND ac.activo = TRUE
+        LEFT JOIN rutas AS r ON r.id = ac.ruta_id
+        LEFT JOIN zonas AS z ON z.id = r.zona_id
         LEFT JOIN usuarios AS u ON u.id = ac.vendedor_id
     """
     offset = (filtros["pagina"] - 1) * filtros["limite"]
@@ -566,7 +701,7 @@ def gestionar_clientes():
         conexion = get_connection()
         with conexion.cursor() as cursor:
             cursor.execute(
-                "SELECT COUNT(*) " + consulta_base + where,
+                "SELECT COUNT(DISTINCT c.id) " + consulta_base + where,
                 parametros,
             )
             total_resultados = cursor.fetchone()[0]
@@ -577,6 +712,7 @@ def gestionar_clientes():
                        c.direccion, c.ruta, c.activo, c.creado_en,
                        c.latitud, c.longitud, u.id, u.nombre,
                        ac.dia_visita, ac.id,
+                        z.id, z.nombre, r.id, r.nombre,
                        c.tipo_documento, c.numero_documento, c.razon_social,
                        c.direccion_fiscal, c.estado_sunat, c.condicion_sunat,
                        c.documento_verificado, c.documento_verificado_en
@@ -676,6 +812,12 @@ def gestionar_clientes_por_vendedor():
     if filtros.get("documento") is not None:
         filtro_cliente += " AND c.tipo_documento = %s"
         parametros_vendedores.append(filtros["documento"].upper())
+    if filtros.get("zona_id") is not None:
+        filtro_cliente += " AND z.id = %s"
+        parametros_vendedores.append(filtros["zona_id"])
+    if filtros.get("ruta_id") is not None:
+        filtro_cliente += " AND r.id = %s"
+        parametros_vendedores.append(filtros["ruta_id"])
 
     conexion = None
     try:
@@ -695,6 +837,8 @@ def gestionar_clientes_por_vendedor():
                 FROM usuarios AS u
                 LEFT JOIN asignaciones_clientes AS ac
                     ON ac.vendedor_id = u.id AND ac.activo = TRUE
+                LEFT JOIN rutas AS r ON r.id = ac.ruta_id
+                LEFT JOIN zonas AS z ON z.id = r.zona_id
                 LEFT JOIN clientes AS c
                     ON c.id = ac.cliente_id"""
                 + filtro_cliente
