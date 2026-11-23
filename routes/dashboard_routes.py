@@ -15,6 +15,7 @@ ROLES_DASHBOARD_PRODUCTOS = {"GERENTE", "ADMIN", "SECRETARIA"}
 ROLES_DASHBOARD_ASISTENCIA = {"GERENTE", "ADMIN", "SECRETARIA"}
 ROLES_DASHBOARD_PROVEEDORES = {"GERENTE", "ADMIN", "SECRETARIA"}
 ROLES_DASHBOARD_CONFIGURACION = {"GERENTE", "ADMIN", "SECRETARIA"}
+ROLES_DASHBOARD_RUTAS = {"GERENTE", "ADMIN"}
 
 
 def obtener_payload_dashboard():
@@ -159,6 +160,13 @@ def productos():
 def proveedores():
     """Muestra proveedores, compras y cuentas por pagar."""
     return render_template("dashboard/proveedores.html")
+
+
+@dashboard_bp.get("/dashboard/rutas")
+@requiere_rol_dashboard(*ROLES_DASHBOARD_RUTAS)
+def rutas():
+    """Muestra la planificación de rutas para gerencia y administración."""
+    return render_template("dashboard/rutas.html")
 
 
 @dashboard_bp.get("/dashboard/asistencia")

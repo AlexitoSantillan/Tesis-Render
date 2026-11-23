@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict wg7ShOcQv8LBIV2YlLxogI3409GWxewzjkJSF0IkUJWtmZ1NBeNs9zTj6qzTH8h
+\restrict L4XFrQN9dyNXwp7YHBcooma1FazHhEzqrZCPmyIcACp2YTsiJxxZy823v2KQb0B
 
 -- Dumped from database version 17.11
 -- Dumped by pg_dump version 17.11
@@ -1471,6 +1471,7 @@ CREATE TABLE public.asignaciones_clientes (
     fecha_inicio date DEFAULT CURRENT_DATE NOT NULL,
     fecha_fin date,
     activo boolean DEFAULT true NOT NULL,
+    ruta_id integer,
     CONSTRAINT asignaciones_clientes_dia_visita_check CHECK (((dia_visita)::text = ANY ((ARRAY['LUNES'::character varying, 'MARTES'::character varying, 'MIERCOLES'::character varying, 'JUEVES'::character varying, 'VIERNES'::character varying, 'SABADO'::character varying, 'DOMINGO'::character varying])::text[])))
 );
 
@@ -2730,6 +2731,78 @@ ALTER SEQUENCE public.repartidor_vendedores_id_seq OWNED BY public.repartidor_ve
 
 
 --
+-- Name: ruta_vendedores; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ruta_vendedores (
+    id integer NOT NULL,
+    ruta_id integer NOT NULL,
+    vendedor_id integer NOT NULL,
+    dia_visita character varying(10) NOT NULL,
+    activo boolean DEFAULT true NOT NULL,
+    creado_en timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ruta_vendedores_dia_visita_check CHECK (((dia_visita)::text = ANY ((ARRAY['LUNES'::character varying, 'MARTES'::character varying, 'MIERCOLES'::character varying, 'JUEVES'::character varying, 'VIERNES'::character varying, 'SABADO'::character varying, 'DOMINGO'::character varying])::text[])))
+);
+
+
+--
+-- Name: ruta_vendedores_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.ruta_vendedores_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: ruta_vendedores_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.ruta_vendedores_id_seq OWNED BY public.ruta_vendedores.id;
+
+
+--
+-- Name: rutas; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.rutas (
+    id integer NOT NULL,
+    zona_id integer NOT NULL,
+    nombre character varying(120) NOT NULL,
+    punto_desde character varying(200) NOT NULL,
+    punto_hasta character varying(200) NOT NULL,
+    activo boolean DEFAULT true NOT NULL,
+    creado_por integer,
+    creado_en timestamp with time zone DEFAULT now() NOT NULL,
+    actualizado_en timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: rutas_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.rutas_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: rutas_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.rutas_id_seq OWNED BY public.rutas.id;
+
+
+--
 -- Name: schema_migraciones; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -3022,6 +3095,38 @@ CREATE VIEW public.vw_saldo_proveedor AS
 
 
 --
+-- Name: zonas; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.zonas (
+    id integer NOT NULL,
+    nombre character varying(120) NOT NULL,
+    activo boolean DEFAULT true NOT NULL,
+    creado_en timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: zonas_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.zonas_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: zonas_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.zonas_id_seq OWNED BY public.zonas.id;
+
+
+--
 -- Name: accesos_monitoreo id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -3232,6 +3337,20 @@ ALTER TABLE ONLY public.repartidor_vendedores ALTER COLUMN id SET DEFAULT nextva
 
 
 --
+-- Name: ruta_vendedores id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ruta_vendedores ALTER COLUMN id SET DEFAULT nextval('public.ruta_vendedores_id_seq'::regclass);
+
+
+--
+-- Name: rutas id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.rutas ALTER COLUMN id SET DEFAULT nextval('public.rutas_id_seq'::regclass);
+
+
+--
 -- Name: ubicaciones_vendedor id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -3264,6 +3383,13 @@ ALTER TABLE ONLY public.usuarios_rostros ALTER COLUMN id SET DEFAULT nextval('pu
 --
 
 ALTER TABLE ONLY public.visitas ALTER COLUMN id SET DEFAULT nextval('public.visitas_id_seq'::regclass);
+
+
+--
+-- Name: zonas id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.zonas ALTER COLUMN id SET DEFAULT nextval('public.zonas_id_seq'::regclass);
 
 
 --
@@ -3619,6 +3745,22 @@ ALTER TABLE ONLY public.repartidor_vendedores
 
 
 --
+-- Name: ruta_vendedores ruta_vendedores_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ruta_vendedores
+    ADD CONSTRAINT ruta_vendedores_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: rutas rutas_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.rutas
+    ADD CONSTRAINT rutas_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: schema_migraciones schema_migraciones_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -3683,6 +3825,14 @@ ALTER TABLE ONLY public.visitas
 
 
 --
+-- Name: zonas zonas_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.zonas
+    ADD CONSTRAINT zonas_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: idx_accesos_monitoreo_usuario_fecha; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -3701,6 +3851,13 @@ CREATE INDEX idx_asignaciones_cliente ON public.asignaciones_clientes USING btre
 --
 
 CREATE INDEX idx_asignaciones_dia ON public.asignaciones_clientes USING btree (dia_visita);
+
+
+--
+-- Name: idx_asignaciones_ruta; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_asignaciones_ruta ON public.asignaciones_clientes USING btree (ruta_id);
 
 
 --
@@ -3991,6 +4148,34 @@ CREATE INDEX idx_repartidor_vendedores_repartidor_activo ON public.repartidor_ve
 
 
 --
+-- Name: idx_ruta_vendedores_ruta; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_ruta_vendedores_ruta ON public.ruta_vendedores USING btree (ruta_id);
+
+
+--
+-- Name: idx_ruta_vendedores_vendedor; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_ruta_vendedores_vendedor ON public.ruta_vendedores USING btree (vendedor_id);
+
+
+--
+-- Name: idx_rutas_activo; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_rutas_activo ON public.rutas USING btree (activo);
+
+
+--
+-- Name: idx_rutas_zona; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_rutas_zona ON public.rutas USING btree (zona_id);
+
+
+--
 -- Name: idx_ubicaciones_vendedor; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -4110,6 +4295,27 @@ CREATE UNIQUE INDEX uq_repartidor_vendedores_vendedor_activo ON public.repartido
 
 
 --
+-- Name: uq_ruta_vendedores_ruta_dia_activo; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_ruta_vendedores_ruta_dia_activo ON public.ruta_vendedores USING btree (ruta_id, dia_visita) WHERE (activo = true);
+
+
+--
+-- Name: uq_ruta_vendedores_vendedor_dia_activo; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_ruta_vendedores_vendedor_dia_activo ON public.ruta_vendedores USING btree (vendedor_id, dia_visita) WHERE (activo = true);
+
+
+--
+-- Name: uq_rutas_zona_nombre_lower; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_rutas_zona_nombre_lower ON public.rutas USING btree (zona_id, lower((nombre)::text));
+
+
+--
 -- Name: uq_usuarios_rostro_muestras_pose; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -4121,6 +4327,13 @@ CREATE UNIQUE INDEX uq_usuarios_rostro_muestras_pose ON public.usuarios_rostro_m
 --
 
 CREATE UNIQUE INDEX uq_usuarios_rostros_activo_usuario ON public.usuarios_rostros USING btree (usuario_id) WHERE ((estado)::text = 'ACTIVO'::text);
+
+
+--
+-- Name: uq_zonas_nombre_lower; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_zonas_nombre_lower ON public.zonas USING btree (lower((nombre)::text));
 
 
 --
@@ -4179,6 +4392,14 @@ ALTER TABLE ONLY public.accesos_monitoreo
 
 ALTER TABLE ONLY public.asignaciones_clientes
     ADD CONSTRAINT asignaciones_clientes_cliente_id_fkey FOREIGN KEY (cliente_id) REFERENCES public.clientes(id);
+
+
+--
+-- Name: asignaciones_clientes asignaciones_clientes_ruta_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.asignaciones_clientes
+    ADD CONSTRAINT asignaciones_clientes_ruta_id_fkey FOREIGN KEY (ruta_id) REFERENCES public.rutas(id);
 
 
 --
@@ -4774,6 +4995,38 @@ ALTER TABLE ONLY public.repartidor_vendedores
 
 
 --
+-- Name: ruta_vendedores ruta_vendedores_ruta_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ruta_vendedores
+    ADD CONSTRAINT ruta_vendedores_ruta_id_fkey FOREIGN KEY (ruta_id) REFERENCES public.rutas(id);
+
+
+--
+-- Name: ruta_vendedores ruta_vendedores_vendedor_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ruta_vendedores
+    ADD CONSTRAINT ruta_vendedores_vendedor_id_fkey FOREIGN KEY (vendedor_id) REFERENCES public.usuarios(id);
+
+
+--
+-- Name: rutas rutas_creado_por_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.rutas
+    ADD CONSTRAINT rutas_creado_por_fkey FOREIGN KEY (creado_por) REFERENCES public.usuarios(id);
+
+
+--
+-- Name: rutas rutas_zona_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.rutas
+    ADD CONSTRAINT rutas_zona_id_fkey FOREIGN KEY (zona_id) REFERENCES public.zonas(id);
+
+
+--
 -- Name: ubicaciones_vendedor ubicaciones_vendedor_vendedor_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -4849,5 +5102,5 @@ ALTER TABLE ONLY public.visitas
 -- PostgreSQL database dump complete
 --
 
-\unrestrict wg7ShOcQv8LBIV2YlLxogI3409GWxewzjkJSF0IkUJWtmZ1NBeNs9zTj6qzTH8h
+\unrestrict L4XFrQN9dyNXwp7YHBcooma1FazHhEzqrZCPmyIcACp2YTsiJxxZy823v2KQb0B
 

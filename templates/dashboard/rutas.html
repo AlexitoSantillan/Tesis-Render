@@ -1,0 +1,99 @@
+{% extends "base.html" %}
+{% block titulo %}Rutas | Albeyro{% endblock %}
+{% block contenido %}
+<div class="rutas-contenedor">
+  <div class="rutas-encabezado">
+    <div>
+      <p class="seccion-sobretitulo mb-1">Planificación comercial</p>
+      <h1 class="h3 mb-1">Rutas</h1>
+      <p class="text-muted mb-0">Organiza zonas, vendedores y clientes por día de visita.</p>
+    </div>
+    <span id="rutas-cargando" class="text-muted d-none" role="status">Cargando…</span>
+  </div>
+
+  <div id="rutas-error" class="alert alert-danger d-none" role="alert"></div>
+  <div id="rutas-aviso" class="alert alert-success d-none" role="status"></div>
+
+  <div class="btn-group rutas-tabs" role="tablist" aria-label="Secciones de rutas">
+    <button type="button" class="btn btn-rutas-tab active" data-rutas-tab="semana" role="tab" aria-selected="true">Semana</button>
+    <button type="button" class="btn btn-rutas-tab" data-rutas-tab="configuracion" role="tab" aria-selected="false">Zonas y rutas</button>
+    <button type="button" class="btn btn-rutas-tab" data-rutas-tab="clientes" role="tab" aria-selected="false">Clientes</button>
+  </div>
+
+  <section id="rutas-panel-semana" class="rutas-panel" data-rutas-panel="semana" role="tabpanel">
+    <div class="rutas-panel-titulo"><div><h2>Semana</h2><p>Rutas activas y clientes asignados por día.</p></div><button id="rutas-semana-recargar" type="button" class="btn btn-outline-secondary btn-sm">Actualizar</button></div>
+    <div id="rutas-semana-grid" class="rutas-semana-grid"></div>
+  </section>
+
+  <section id="rutas-panel-configuracion" class="rutas-panel d-none" data-rutas-panel="configuracion" role="tabpanel">
+    <div class="rutas-panel-titulo"><div><h2>Zonas y rutas</h2><p>Crea y administra la estructura comercial.</p></div><label class="form-check form-switch rutas-inactivos-switch"><input id="rutas-mostrar-inactivos" class="form-check-input" type="checkbox"><span class="form-check-label">Mostrar inactivos</span></label></div>
+    <div class="rutas-form-grid">
+      <form id="rutas-form-zona" class="rutas-form-card">
+        <h3>Nueva zona</h3>
+        <label for="rutas-zona-nombre" class="form-label">Nombre</label>
+        <input id="rutas-zona-nombre" class="form-control" maxlength="120" required placeholder="Ej. Centro">
+        <button class="btn btn-rutas-primary mt-3" type="submit">Crear zona</button>
+      </form>
+      <form id="rutas-form-ruta" class="rutas-form-card">
+        <h3>Nueva ruta</h3>
+        <label for="rutas-ruta-zona" class="form-label">Zona</label>
+        <select id="rutas-ruta-zona" class="form-select" required></select>
+        <label for="rutas-ruta-nombre" class="form-label mt-2">Nombre</label>
+        <input id="rutas-ruta-nombre" class="form-control" maxlength="120" required placeholder="Ej. Centro Norte">
+        <div class="rutas-dos-columnas mt-2"><div><label for="rutas-ruta-desde" class="form-label">Punto desde</label><input id="rutas-ruta-desde" class="form-control" maxlength="200" required></div><div><label for="rutas-ruta-hasta" class="form-label">Punto hasta</label><input id="rutas-ruta-hasta" class="form-control" maxlength="200" required></div></div>
+        <button class="btn btn-rutas-primary mt-3" type="submit">Crear ruta</button>
+      </form>
+      <form id="rutas-form-vendedor" class="rutas-form-card">
+        <h3>Agregar vendedor a una ruta</h3>
+        <label for="rutas-rv-ruta" class="form-label">Ruta</label>
+        <select id="rutas-rv-ruta" class="form-select" required></select>
+        <div class="rutas-dos-columnas mt-2">
+          <div><label for="rutas-rv-vendedor" class="form-label">Vendedor</label><select id="rutas-rv-vendedor" class="form-select" required></select></div>
+          <div><label for="rutas-rv-dia" class="form-label">Día de visita</label><select id="rutas-rv-dia" class="form-select" required></select></div>
+        </div>
+        <button class="btn btn-rutas-primary mt-3" type="submit">Agregar vendedor</button>
+      </form>
+    </div>
+    <div class="rutas-zonas-bloque mt-4">
+      <div class="rutas-subtitulo"><h3>Zonas</h3><span class="text-muted small">Las zonas inactivas no admiten nuevas rutas.</span></div>
+      <div id="rutas-zonas-lista" class="rutas-zonas-lista"></div>
+      <div id="rutas-zonas-vacio" class="rutas-vacio d-none">Todavía no hay zonas creadas.</div>
+    </div>
+    <div class="table-responsive mt-4"><table class="table align-middle rutas-tabla"><thead><tr><th>Zona</th><th>Ruta</th><th>Trayecto</th><th>Vendedores por día</th><th>Estado</th><th></th></tr></thead><tbody id="rutas-config-cuerpo"></tbody></table></div>
+    <div id="rutas-config-vacio" class="rutas-vacio d-none">Todavía no hay rutas creadas.</div>
+  </section>
+
+  <section id="rutas-panel-clientes" class="rutas-panel d-none" data-rutas-panel="clientes" role="tabpanel">
+    <div class="rutas-panel-titulo"><div><h2>Clientes</h2><p>Consulta los clientes registrados por ruta.</p></div><strong id="rutas-clientes-total" class="text-muted">0 clientes</strong></div>
+    <div class="rutas-clientes-toolbar">
+      <div><label for="rutas-clientes-zona" class="form-label">Zona</label><select id="rutas-clientes-zona" class="form-select"><option value="">Todas</option></select></div>
+      <div><label for="rutas-clientes-ruta" class="form-label">Ruta</label><select id="rutas-clientes-ruta" class="form-select"><option value="">Todas</option></select></div>
+      <div><label for="rutas-clientes-vendedor" class="form-label">Vendedor</label><select id="rutas-clientes-vendedor" class="form-select"><option value="">Todos</option></select></div>
+      <div><label for="rutas-clientes-dia" class="form-label">Día</label><select id="rutas-clientes-dia" class="form-select"><option value="">Todos</option><option>LUNES</option><option>MARTES</option><option>MIERCOLES</option><option>JUEVES</option><option>VIERNES</option><option>SABADO</option><option>DOMINGO</option></select></div>
+      <button id="rutas-clientes-recargar" type="button" class="btn btn-outline-secondary">Actualizar</button>
+    </div>
+    <div class="table-responsive"><table class="table align-middle rutas-tabla"><thead><tr><th>Cliente</th><th>Zona</th><th>Ruta</th><th>Vendedor</th><th>Día de visita</th><th>Estado</th></tr></thead><tbody id="rutas-clientes-cuerpo"></tbody></table></div>
+    <div id="rutas-clientes-vacio" class="rutas-vacio d-none">No hay clientes para los filtros seleccionados.</div>
+  </section>
+</div>
+<div class="modal fade" id="rutas-modal-editar" tabindex="-1" aria-labelledby="rutas-modal-editar-titulo" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered"><div class="modal-content rutas-modal-contenido">
+    <form id="rutas-form-editar">
+      <div class="modal-header"><h2 id="rutas-modal-editar-titulo" class="modal-title h5">Editar</h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button></div>
+      <div class="modal-body">
+        <input id="rutas-editar-id" type="hidden"><input id="rutas-editar-tipo" type="hidden">
+        <div id="rutas-editar-nombre-wrap"><label for="rutas-editar-nombre" class="form-label">Nombre</label><input id="rutas-editar-nombre" class="form-control" maxlength="120"></div>
+        <div id="rutas-editar-zona-wrap" class="mt-2"><label for="rutas-editar-zona" class="form-label">Zona</label><select id="rutas-editar-zona" class="form-select"></select></div>
+        <div id="rutas-editar-trayecto-wrap" class="rutas-dos-columnas mt-2"><div><label for="rutas-editar-desde" class="form-label">Punto desde</label><input id="rutas-editar-desde" class="form-control" maxlength="200"></div><div><label for="rutas-editar-hasta" class="form-label">Punto hasta</label><input id="rutas-editar-hasta" class="form-control" maxlength="200"></div></div>
+        <div id="rutas-editar-vendedor-wrap" class="mt-2"><label for="rutas-editar-vendedor" class="form-label">Vendedor</label><select id="rutas-editar-vendedor" class="form-select"></select></div>
+        <div id="rutas-editar-dia-wrap" class="mt-2"><label for="rutas-editar-dia" class="form-label">Día de visita</label><select id="rutas-editar-dia" class="form-select"></select></div>
+        <div id="rutas-editar-error" class="alert alert-danger d-none mt-3" role="alert"></div>
+      </div>
+      <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button><button id="rutas-btn-guardar-edicion" type="submit" class="btn btn-rutas-primary">Guardar cambios</button></div>
+    </form>
+  </div></div>
+</div>
+{% endblock %}
+{% block scripts_extra %}
+<script src="{{ url_for('static', filename='js/rutas.js') }}?v=2026111902"></script>
+{% endblock %}
