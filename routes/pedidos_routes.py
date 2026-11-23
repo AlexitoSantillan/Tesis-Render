@@ -527,6 +527,7 @@ def crear_pedido():
         return jsonify({"mensaje": str(error)}), 400
     tipo_precio = datos.get("tipo_precio", "MENOR")
     condicion_pago = datos.get("condicion_pago", "CONTADO")
+    origen = datos.get("origen", "MANUAL")
     vendedor_id = request.usuario_actual["usuario_id"]
     if not es_entero_positivo(cliente_id):
         return jsonify({"mensaje": "cliente_id debe ser un entero positivo"}), 400
@@ -538,6 +539,8 @@ def crear_pedido():
         return jsonify({"mensaje": "tipo_precio debe ser MENOR o MAYOR"}), 400
     if not isinstance(condicion_pago, str) or condicion_pago not in {"CONTADO", "CREDITO"}:
         return jsonify({"mensaje": "condicion_pago debe ser CONTADO o CREDITO"}), 400
+    if not isinstance(origen, str) or origen not in {"MANUAL", "OCR"}:
+        return jsonify({"mensaje": "origen debe ser MANUAL u OCR"}), 400
 
     conexion = None
     try:
@@ -559,13 +562,13 @@ def crear_pedido():
                     tipo_precio, condicion_pago, credito_autorizado_por,
                     credito_autorizado_en
                 ) VALUES (
-                    %s, %s, 'PENDIENTE', 'MANUAL', %s, %s, %s, %s, %s,
+                    %s, %s, 'PENDIENTE', %s, %s, %s, %s, %s, %s,
                     CASE WHEN %s = 'CREDITO' THEN %s ELSE NULL END
                 )
                 RETURNING id
                 """,
                 (
-                    cliente_id, vendedor_id, total, observaciones, tipo_precio,
+                    cliente_id, vendedor_id, origen, total, observaciones, tipo_precio,
                     condicion_pago,
                     vendedor_id if condicion_pago == "CREDITO" else None,
                     condicion_pago,
