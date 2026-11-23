@@ -37,7 +37,7 @@
                 <span>Reportes</span><span aria-hidden="true">&#9662;</span>
             </a>
             <div class="collapse {% if en_reportes %}show{% endif %} ms-2" id="submenu-reportes">
-                {% for seccion, etiqueta in [('ventas', 'Ventas'), ('stock', 'Stock'), ('cobranza', 'Cobranza'), ('entregas', 'Entregas'), ('visitas', 'Visitas'), ('asistencia', 'Asistencia')] %}
+                {% for seccion, etiqueta in [('ventas', 'Ventas'), ('clientes', 'Clientes'), ('stock', 'Stock'), ('cobranza', 'Cobranza'), ('entregas', 'Entregas'), ('visitas', 'Visitas'), ('asistencia', 'Asistencia')] %}
                 <a class="nav-link nav-link-sub {% if en_reportes and request.args.get('seccion', 'ventas') == seccion %}active{% endif %}" href="{{ url_for('dashboard.reportes', seccion=seccion) }}">{{ etiqueta }}</a>
                 {% endfor %}
             </div>
