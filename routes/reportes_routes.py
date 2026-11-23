@@ -47,6 +47,7 @@ _COLUMNAS_EXPORT = {
     "clientes_dia": [("Fecha", "fecha", "fecha"), ("Clientes registrados", "clientes_registrados", "entero"), ("Acumulado", "acumulado", "entero")],
     "clientes_semana": [("Semana desde", "semana_desde", "fecha"), ("Semana hasta", "semana_hasta", "fecha"), ("Clientes registrados", "clientes_registrados", "entero"), ("Acumulado", "acumulado", "entero")],
     "clientes_vendedor": [("Vendedor", "vendedor", "texto"), ("Total clientes", "total_clientes", "entero"), ("Lunes", "LUNES", "entero"), ("Martes", "MARTES", "entero"), ("Miércoles", "MIERCOLES", "entero"), ("Jueves", "JUEVES", "entero"), ("Viernes", "VIERNES", "entero"), ("Sábado", "SABADO", "entero"), ("Domingo", "DOMINGO", "entero"), ("Activos", "activos", "entero"), ("Desactivados", "desactivados", "entero")],
+    "clientes_ruta": [("Zona", "zona", "texto"), ("Ruta", "ruta", "texto"), ("Vendedor", "vendedor", "texto"), ("Día de visita", "dia_visita", "texto"), ("Clientes", "cantidad_clientes", "entero")],
 }
 
 
@@ -1190,8 +1191,8 @@ def reporte_clientes():
         return error_respuesta, error_status
 
     agrupacion = request.args.get("agrupar", "").strip().lower()
-    if agrupacion not in {"dia", "semana", "vendedor"}:
-        return _mensaje_error(400, "agrupar es obligatorio y debe ser dia, semana o vendedor")
+    if agrupacion not in {"dia", "semana", "vendedor", "ruta"}:
+        return _mensaje_error(400, "agrupar es obligatorio y debe ser dia, semana, vendedor o ruta")
 
     filtros, error = _parsear_rango_reportes()
     if error:
@@ -1336,6 +1337,41 @@ def reporte_clientes():
                                 "acumulado": acumulado,
                             })
                             periodo += timedelta(days=7)
+            elif agrupacion == "ruta":
+                condiciones_ruta = ["ac.activo = TRUE", "ac.ruta_id IS NOT NULL", "r.activo = TRUE", "z.activo = TRUE"]
+                parametros_ruta = []
+                if estado != "todos":
+                    condiciones_ruta.append("c.activo = %s")
+                    parametros_ruta.append(estado == "activos")
+                if filtros["vendedor_id"] is not None:
+                    condiciones_ruta.append("ac.vendedor_id = %s")
+                    parametros_ruta.append(filtros["vendedor_id"])
+                if filtros["desde"] is not None:
+                    condiciones_ruta.append(f"{fecha_registro} >= %s")
+                    parametros_ruta.append(filtros["desde"])
+                if filtros["hasta"] is not None:
+                    condiciones_ruta.append(f"{fecha_registro} <= %s")
+                    parametros_ruta.append(filtros["hasta"])
+                where_ruta = " AND ".join(condiciones_ruta)
+                cursor.execute(
+                    f"""
+                    SELECT z.nombre, r.nombre, u.nombre, ac.dia_visita,
+                           COUNT(DISTINCT c.id)
+                    FROM asignaciones_clientes ac
+                    JOIN clientes c ON c.id = ac.cliente_id
+                    JOIN rutas r ON r.id = ac.ruta_id
+                    JOIN zonas z ON z.id = r.zona_id
+                    JOIN usuarios u ON u.id = ac.vendedor_id
+                    WHERE {where_ruta}
+                    GROUP BY z.nombre, r.nombre, u.nombre, ac.dia_visita
+                    ORDER BY z.nombre, r.nombre, u.nombre, ac.dia_visita
+                    """,
+                    parametros_ruta,
+                )
+                items = [
+                    {"zona": fila[0], "ruta": fila[1], "vendedor": fila[2], "dia_visita": fila[3], "cantidad_clientes": int(fila[4] or 0)}
+                    for fila in cursor.fetchall()
+                ]
             else:
                 condiciones_join = ["ac.cliente_id = c.id"]
                 parametros_join = []
@@ -1465,6 +1501,7 @@ def reporte_clientes():
         "dia": "Clientes por día",
         "semana": "Clientes por semana",
         "vendedor": "Clientes por vendedor",
+        "ruta": "Clientes por ruta",
     }[agrupacion]
     exportado = _exportar(slug, titulo, formato, payload, len(items))
     if exportado is not None:

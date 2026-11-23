@@ -57,7 +57,9 @@ function pintarClientes(datos) {
         ? ["Fecha", "Clientes registrados", "Acumulado"]
         : (agrupacion === "semana"
             ? ["Semana desde", "Semana hasta", "Clientes registrados", "Acumulado"]
-            : ["Vendedor", "Total clientes", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo", "Activos", "Desactivados"]);
+            : (agrupacion === "ruta"
+                ? ["Zona", "Ruta", "Vendedor", "Día de visita", "Clientes"]
+                : ["Vendedor", "Total clientes", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo", "Activos", "Desactivados"]));
     const filaCabeza = document.createElement("tr");
     columnas.forEach((texto) => { const th = document.createElement("th"); th.scope = "col"; th.textContent = texto; filaCabeza.appendChild(th); });
     cabeza.appendChild(filaCabeza);
@@ -67,7 +69,9 @@ function pintarClientes(datos) {
             ? [fechaClienteReporte(item.fecha), item.clientes_registrados, item.acumulado]
             : (agrupacion === "semana"
                 ? [fechaClienteReporte(item.semana_desde), fechaClienteReporte(item.semana_hasta), item.clientes_registrados, item.acumulado]
-                : [item.vendedor, item.total_clientes, item.LUNES, item.MARTES, item.MIERCOLES, item.JUEVES, item.VIERNES, item.SABADO, item.DOMINGO, item.activos, item.desactivados]);
+                : (agrupacion === "ruta"
+                    ? [item.zona, item.ruta, item.vendedor, item.dia_visita, item.cantidad_clientes]
+                    : [item.vendedor, item.total_clientes, item.LUNES, item.MARTES, item.MIERCOLES, item.JUEVES, item.VIERNES, item.SABADO, item.DOMINGO, item.activos, item.desactivados]));
         valores.forEach((valor) => { const celda = document.createElement("td"); celda.textContent = String(valor ?? "—"); fila.appendChild(celda); });
         cuerpo.appendChild(fila);
     });

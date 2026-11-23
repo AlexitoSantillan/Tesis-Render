@@ -107,10 +107,14 @@ function filtros_gestion() {
         limite: String(LIMITE_CLIENTES),
     });
     const vendedor = por_id("filtro-vendedor-clientes").value;
+    const zona = por_id("filtro-zona-clientes").value;
+    const ruta = por_id("filtro-ruta-clientes").value;
     const dia = por_id("filtro-dia-clientes").value;
     const documento = por_id("filtro-documento-clientes").value;
     const q = por_id("buscador-tabla-clientes").value.trim();
     if (vendedor) parametros.set("vendedor_id", vendedor);
+    if (zona) parametros.set("zona_id", zona);
+    if (ruta) parametros.set("ruta_id", ruta);
     if (dia) parametros.set("dia_visita", dia);
     if (documento) parametros.set("documento", documento);
     if (q) parametros.set("q", q);
@@ -207,6 +211,8 @@ function renderizar_tabla_clientes() {
             crear_celda_cliente(cliente.representante),
             crear_celda_cliente(cliente.telefono),
             crear_celda_cliente(cliente.direccion),
+            crear_celda_cliente(cliente.zona?.nombre),
+            crear_celda_cliente(cliente.ruta_detalle?.nombre),
             crear_celda_cliente(cliente.vendedor?.nombre),
             crear_celda_dia(cliente.dia_visita),
             crear_celda_estado(cliente.activo),
@@ -576,6 +582,7 @@ function renderizar_clientes_vendedor(contenedor, clientes) {
         const datos = crear_elemento("div", "");
         datos.appendChild(crear_elemento("strong", cliente.nombre_negocio || "—"));
         datos.appendChild(crear_elemento("div", [cliente.direccion, cliente.telefono].filter(Boolean).join(" · ") || "Sin dirección ni teléfono", "small text-muted"));
+        datos.appendChild(crear_elemento("div", [cliente.zona?.nombre, cliente.ruta_detalle?.nombre].filter(Boolean).join(" · ") || "Sin zona ni ruta", "small text-muted"));
         principal.append(datos, crear_celda_dia(cliente.dia_visita).firstChild);
         fila.appendChild(principal);
         fila.appendChild(crear_elemento("div", cliente.activo ? "Activo" : "Desactivado", `small ${cliente.activo ? "text-success" : "text-secondary"}`));
@@ -595,6 +602,10 @@ async function cargar_clientes_de_vendedor(vendedorId, dia = "") {
     if (dia) parametros.set("dia_visita", dia);
     const documento = por_id("filtro-documento-clientes").value;
     if (documento) parametros.set("documento", documento);
+    const zona = por_id("filtro-zona-clientes").value;
+    const ruta = por_id("filtro-ruta-clientes").value;
+    if (zona) parametros.set("zona_id", zona);
+    if (ruta) parametros.set("ruta_id", ruta);
     try {
         const respuesta = await fetchConToken(`/api/clientes/gestion?${parametros}`);
         if (!respuesta.ok) throw new Error(await leer_error_respuesta(respuesta, "No se pudieron cargar los clientes."));
@@ -685,6 +696,10 @@ async function cargar_por_vendedor() {
     const parametros = new URLSearchParams({estado: por_id("filtro-estado-clientes").value});
     const documento = por_id("filtro-documento-clientes").value;
     if (documento) parametros.set("documento", documento);
+    const zona = por_id("filtro-zona-clientes").value;
+    const ruta = por_id("filtro-ruta-clientes").value;
+    if (zona) parametros.set("zona_id", zona);
+    if (ruta) parametros.set("ruta_id", ruta);
     const respuesta = await fetchConToken(`/api/clientes/gestion/por-vendedor?${parametros}`);
     if (!respuesta.ok) throw new Error(await leer_error_respuesta(respuesta, "No se pudo cargar el resumen por vendedor."));
     const datos = await respuesta.json();
@@ -692,11 +707,34 @@ async function cargar_por_vendedor() {
     renderizar_por_vendedor(datos);
 }
 
+async function cargar_filtros_rutas() {
+    const [zonasRespuesta, rutasRespuesta] = await Promise.all([
+        fetchConToken("/api/rutas/zonas"),
+        fetchConToken("/api/rutas"),
+    ]);
+    if (!zonasRespuesta.ok || !rutasRespuesta.ok) throw new Error("No se pudieron cargar zonas y rutas.");
+    const zonas = await zonasRespuesta.json();
+    const rutasDatos = await rutasRespuesta.json();
+    const rutas = Array.isArray(rutasDatos) ? rutasDatos : (rutasDatos.rutas || []);
+    const zonaSelector = por_id("filtro-zona-clientes");
+    const rutaSelector = por_id("filtro-ruta-clientes");
+    const zonaAnterior = zonaSelector.value;
+    const rutaAnterior = rutaSelector.value;
+    zonaSelector.replaceChildren(new Option("Todas las zonas", ""));
+    (Array.isArray(zonas) ? zonas : (zonas.zonas || [])).forEach((zona) => zonaSelector.appendChild(new Option(zona.nombre, zona.id)));
+    zonaSelector.value = [...zonaSelector.options].some((opcion) => opcion.value === zonaAnterior) ? zonaAnterior : "";
+    rutaSelector.replaceChildren(new Option("Todas las rutas", ""));
+    rutas.forEach((ruta) => rutaSelector.appendChild(new Option(ruta.zona ? `${ruta.zona.nombre} · ${ruta.nombre}` : ruta.nombre, ruta.id)));
+    rutaSelector.value = [...rutaSelector.options].some((opcion) => opcion.value === rutaAnterior) ? rutaAnterior : "";
+}
+
 async function cargar_todo() {
     por_id("clientes-cargando").classList.remove("d-none");
     por_id("clientes-vendedor-cargando").classList.remove("d-none");
     ocultar_error_clientes();
-    const resultados = await Promise.allSettled([cargar_gestion_clientes(), cargar_por_vendedor()]);
+    const resultados = [];
+    try { await cargar_filtros_rutas(); } catch (error) { resultados.push({status: "rejected", reason: error}); }
+    resultados.push(...await Promise.allSettled([cargar_gestion_clientes(), cargar_por_vendedor()]));
     const fallos = resultados.filter((resultado) => resultado.status === "rejected");
     if (fallos.length) mostrar_error_clientes(fallos[0].reason?.message || "No se pudieron cargar los clientes.");
     por_id("clientes-cargando").classList.add("d-none");
@@ -826,6 +864,8 @@ document.addEventListener("DOMContentLoaded", () => {
 
     por_id("filtro-estado-clientes").addEventListener("change", () => { pagina_clientes = 1; cargar_todo(); });
     por_id("filtro-vendedor-clientes").addEventListener("change", () => { pagina_clientes = 1; cargar_todo(); });
+    por_id("filtro-zona-clientes").addEventListener("change", () => { pagina_clientes = 1; cargar_todo(); });
+    por_id("filtro-ruta-clientes").addEventListener("change", () => { pagina_clientes = 1; cargar_todo(); });
     por_id("filtro-dia-clientes").addEventListener("change", () => { pagina_clientes = 1; cargar_todo(); });
     por_id("filtro-documento-clientes").addEventListener("change", () => { pagina_clientes = 1; cargar_todo(); });
     por_id("buscador-tabla-clientes").addEventListener("input", () => {
@@ -835,6 +875,8 @@ document.addEventListener("DOMContentLoaded", () => {
     por_id("btn-limpiar-filtros-clientes").addEventListener("click", () => {
         por_id("filtro-estado-clientes").value = "activos";
         por_id("filtro-vendedor-clientes").value = "";
+        por_id("filtro-zona-clientes").value = "";
+        por_id("filtro-ruta-clientes").value = "";
         por_id("filtro-dia-clientes").value = "";
         por_id("filtro-documento-clientes").value = "";
         por_id("buscador-tabla-clientes").value = "";
