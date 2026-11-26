@@ -2440,6 +2440,43 @@ ALTER SEQUENCE public.pedido_condicion_historial_id_seq OWNED BY public.pedido_c
 
 
 --
+-- Name: pedido_foto_usos; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.pedido_foto_usos (
+    id integer NOT NULL,
+    vendedor_id integer NOT NULL,
+    fecha date NOT NULL,
+    tokens_entrada integer DEFAULT 0 NOT NULL,
+    tokens_salida integer DEFAULT 0 NOT NULL,
+    modelo character varying(120) NOT NULL,
+    creado_en timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT pedido_foto_usos_tokens_entrada_check CHECK ((tokens_entrada >= 0)),
+    CONSTRAINT pedido_foto_usos_tokens_salida_check CHECK ((tokens_salida >= 0))
+);
+
+
+--
+-- Name: pedido_foto_usos_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.pedido_foto_usos_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: pedido_foto_usos_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.pedido_foto_usos_id_seq OWNED BY public.pedido_foto_usos.id;
+
+
+--
 -- Name: pedidos; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -3288,6 +3325,13 @@ ALTER TABLE ONLY public.pedido_condicion_historial ALTER COLUMN id SET DEFAULT n
 
 
 --
+-- Name: pedido_foto_usos id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.pedido_foto_usos ALTER COLUMN id SET DEFAULT nextval('public.pedido_foto_usos_id_seq'::regclass);
+
+
+--
 -- Name: pedidos id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -3646,6 +3690,14 @@ ALTER TABLE ONLY public.parametros_monitoreo
 
 ALTER TABLE ONLY public.pedido_condicion_historial
     ADD CONSTRAINT pedido_condicion_historial_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: pedido_foto_usos pedido_foto_usos_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.pedido_foto_usos
+    ADD CONSTRAINT pedido_foto_usos_pkey PRIMARY KEY (id);
 
 
 --
@@ -4096,6 +4148,13 @@ CREATE INDEX idx_pagos_proveedores_proveedor_id ON public.pagos_proveedores USIN
 --
 
 CREATE INDEX idx_pedido_condicion_historial_pedido ON public.pedido_condicion_historial USING btree (pedido_id, cambiado_en DESC);
+
+
+--
+-- Name: idx_pedido_foto_usos_vendedor_fecha; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_pedido_foto_usos_vendedor_fecha ON public.pedido_foto_usos USING btree (vendedor_id, fecha);
 
 
 --
@@ -4896,6 +4955,14 @@ ALTER TABLE ONLY public.pedido_condicion_historial
 
 ALTER TABLE ONLY public.pedido_condicion_historial
     ADD CONSTRAINT pedido_condicion_historial_pedido_id_fkey FOREIGN KEY (pedido_id) REFERENCES public.pedidos(id);
+
+
+--
+-- Name: pedido_foto_usos pedido_foto_usos_vendedor_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.pedido_foto_usos
+    ADD CONSTRAINT pedido_foto_usos_vendedor_id_fkey FOREIGN KEY (vendedor_id) REFERENCES public.usuarios(id);
 
 
 --
