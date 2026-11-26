@@ -680,12 +680,15 @@ def listar_pedidos():
     estado = request.args.get("estado")
     tipo_precio = request.args.get("tipo_precio")
     condicion_pago = request.args.get("condicion_pago")
+    origen = request.args.get("origen")
     if estado is not None and estado not in ESTADOS_PEDIDO:
         return jsonify({"mensaje": "El estado de pedido no es válido"}), 400
     if tipo_precio is not None and tipo_precio not in TIPOS_PRECIO:
         return jsonify({"mensaje": "tipo_precio debe ser MENOR o MAYOR"}), 400
     if condicion_pago is not None and condicion_pago not in {"CONTADO", "CREDITO"}:
         return jsonify({"mensaje": "condicion_pago debe ser CONTADO o CREDITO"}), 400
+    if origen is not None and origen not in {"MANUAL", "OCR"}:
+        return jsonify({"mensaje": "origen debe ser MANUAL u OCR"}), 400
     if rol not in ROLES_CON_ACCESO_TOTAL and rol != "VENDEDOR":
         return jsonify({"mensaje": "No tienes permisos para esta acción"}), 403
 
@@ -727,6 +730,9 @@ def listar_pedidos():
     if condicion_pago is not None:
         condiciones.append("pe.condicion_pago = %s")
         parametros.append(condicion_pago)
+    if origen is not None:
+        condiciones.append("pe.origen = %s")
+        parametros.append(origen)
     if buscar:
         condiciones.append("(c.nombre_negocio ILIKE %s OR pe.id::text ILIKE %s)")
         parametros.extend((f"%{buscar}%", f"%{buscar}%"))

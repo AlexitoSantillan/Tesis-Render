@@ -34,7 +34,7 @@ def _limite_exportacion(filtros, formato):
 
 
 _COLUMNAS_EXPORT = {
-    "ventas": [("Pedido", "pedido_id", "texto"), ("Fecha", "fecha", "fecha"), ("Cliente", "cliente", "texto"), ("Vendedor", "vendedor", "texto"), ("Estado", "estado", "texto"), ("Condición de pago", "condicion_pago", "texto"), ("Tipo de precio", "tipo_precio", "texto"), ("Total", "total", "importe")],
+    "ventas": [("Pedido", "pedido_id", "texto"), ("Fecha", "fecha", "fecha"), ("Cliente", "cliente", "texto"), ("Vendedor", "vendedor", "texto"), ("Estado", "estado", "texto"), ("Origen", "origen", "texto"), ("Condición de pago", "condicion_pago", "texto"), ("Tipo de precio", "tipo_precio", "texto"), ("Total", "total", "importe")],
     "ventas_por_vendedor": [("Vendedor", "vendedor", "texto"), ("Pedidos", "pedidos", "entero"), ("Clientes atendidos", "clientes_atendidos", "entero"), ("Total vendido", "total_vendido", "importe"), ("Promedio por pedido", "promedio_por_pedido", "importe"), ("Total contado", "total_contado", "importe"), ("Total crédito", "total_credito", "importe")],
     "ventas_por_producto": [("Producto", "producto", "texto"), ("Código", "codigo", "texto"), ("Presentación", "presentacion", "texto"), ("Cantidad vendida", "cantidad_vendida", "entero"), ("Unidades base", "unidades_base", "entero"), ("Total vendido", "total_vendido", "importe"), ("Total menor", "total_menor", "importe"), ("Total mayor", "total_mayor", "importe"), ("Cantidad bonificada", "cantidad_bonificada", "entero")],
     "stock": [("Código", "codigo", "texto"), ("Producto", "nombre", "texto"), ("Categoría", "categoria", "texto"), ("Stock comercial", "stock_comercial.texto", "texto"), ("Stock mínimo", "stock_minimo", "entero"), ("Estado", "estado", "texto"), ("Ventas últimos 30 días", "ventas_ultimos_30_dias", "entero"), ("Días de cobertura", "dias_cobertura", "decimal")],
@@ -137,6 +137,9 @@ def _parsear_filtros(permitir_cliente=True):
     tipo_precio = request.args.get("tipo_precio")
     if tipo_precio not in (None, "") and tipo_precio not in _TIPOS_PRECIO:
         return None, "tipo_precio debe ser MENOR o MAYOR"
+    origen = request.args.get("origen")
+    if origen not in (None, "") and origen not in {"MANUAL", "OCR"}:
+        return None, "origen debe ser MANUAL u OCR"
 
     cliente = request.args.get("cliente", "").strip()
     if permitir_cliente and len(cliente) > 100:
@@ -158,6 +161,7 @@ def _parsear_filtros(permitir_cliente=True):
         "vendedor_id": vendedor_id,
         "condicion_pago": condicion_pago or None,
         "tipo_precio": tipo_precio or None,
+        "origen": origen or None,
         "cliente": cliente,
         "pagina": pagina,
         "limite": limite,
@@ -187,6 +191,9 @@ def _where_ventas(filtros, alias="pe", incluir_cliente=True):
     if filtros["tipo_precio"]:
         condiciones.append(f"{alias}.tipo_precio = %s")
         parametros.append(filtros["tipo_precio"])
+    if filtros["origen"]:
+        condiciones.append(f"{alias}.origen = %s")
+        parametros.append(filtros["origen"])
     if incluir_cliente and filtros["cliente"]:
         condiciones.append(
             "(c.nombre_negocio ILIKE %s OR c.representante ILIKE %s "
@@ -277,8 +284,8 @@ def reporte_ventas():
             cursor.execute(
                 """
                 SELECT pe.id, """ + fecha_venta + """, c.nombre_negocio,
-                       u.nombre, pe.estado, pe.condicion_pago, pe.tipo_precio,
-                       pe.total
+                       u.nombre, pe.estado, pe.origen, pe.condicion_pago,
+                       pe.tipo_precio, pe.total
                 """ + base +
                 " ORDER BY " + fecha_venta + " DESC, pe.id DESC LIMIT %s OFFSET %s",
                 [*parametros, filtros["limite"], offset],
@@ -291,9 +298,10 @@ def reporte_ventas():
                     "cliente": fila[2],
                     "vendedor": fila[3],
                     "estado": fila[4],
-                    "condicion_pago": fila[5],
-                    "tipo_precio": fila[6],
-                    "total": _dinero(fila[7]),
+                    "origen": fila[5],
+                    "condicion_pago": fila[6],
+                    "tipo_precio": fila[7],
+                    "total": _dinero(fila[8]),
                 }
                 for fila in cursor.fetchall()
             ]
@@ -334,6 +342,7 @@ def reporte_ventas():
                 "vendedor_id": filtros["vendedor_id"],
                 "condicion_pago": filtros["condicion_pago"],
                 "tipo_precio": filtros["tipo_precio"],
+                "origen": filtros["origen"],
                 "cliente": filtros["cliente"],
             },
             "paginacion": {"pagina": filtros["pagina"], "limite": filtros["limite"]},
