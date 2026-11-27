@@ -1,0 +1,71 @@
+services:
+  - type: web
+    name: albeyro-backend
+    runtime: python
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn app:app --workers 1 --bind 0.0.0.0:$PORT
+    envVars:
+      - key: DB_HOST
+        sync: false
+      - key: DB_PORT
+        sync: false
+      - key: DB_NAME
+        sync: false
+      - key: DB_USER
+        sync: false
+      - key: DB_PASSWORD
+        sync: false
+      - key: SECRET_KEY
+        sync: false
+      - key: LLM_PROVIDER
+        sync: false
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: ANTHROPIC_MODEL
+        sync: false
+      - key: ANTHROPIC_MODEL_FALLBACK
+        sync: false
+      - key: ENABLE_SCHEDULER
+        sync: false
+      - key: FACE_MODELS_DIR
+        sync: false
+      - key: FACE_ENCRYPTION_KEY
+        sync: false
+      - key: FACE_UMBRAL_ACEPTAR
+        sync: false
+      - key: FACE_UMBRAL_REPETIR
+        sync: false
+      - key: FACE_FRAMES_MIN
+        sync: false
+      - key: FACE_FRAMES_TOTAL
+        sync: false
+      - key: FACE_REGISTRO_SIMILITUD_MIN
+        sync: false
+      - key: FACE_NITIDEZ_MIN
+        sync: false
+      - key: FACE_NITIDEZ_MIN_FRENTE
+        sync: false
+      - key: FACE_NITIDEZ_MIN_LATERAL
+        sync: false
+      - key: FACE_DETECTOR_SCORE_MIN
+        sync: false
+      - key: FACE_DEBUG_GUARDAR
+        sync: false
+      - key: FACE_POSE_FRENTE_MAX
+        sync: false
+      - key: FACE_POSE_LADO_MIN
+        sync: false
+      - key: FACE_POSE_IZQUIERDA_SIGNO
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
+      - key: UPLOADS_DIR
+        sync: false
+      - key: PGSSLMODE
+        value: "require"
+      - key: PYTHON_VERSION
+        value: "3.13.13"
+
+databases:
+  - name: albeyro-db
+    postgresMajorVersion: "17"
