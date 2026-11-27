@@ -1,6 +1,6 @@
-"""API para abrir y administrar la ventana diaria de asistencia."""
+"""API de asistencia con horario automático del servidor."""
 
-from datetime import timedelta
+from datetime import date, datetime, timedelta
 import os
 import time
 from pathlib import Path
@@ -15,6 +15,7 @@ from flask import Blueprint, current_app, jsonify, request, send_file
 from database import get_connection
 from utils.decorators import requiere_rol, requiere_token
 from utils.tiempo import ahora_lima
+from services.asistencia_horario import horario_asistencia, bloquear_dia, categoria_marcacion
 from services import rostro_service
 
 
@@ -42,71 +43,9 @@ def _fecha_hora(valor):
     return valor.isoformat() if valor is not None else None
 
 
-def _estado_ventana(fila, ahora):
-    if fila is None:
-        return "SIN_ABRIR"
-    cerrada_en = fila[4]
-    if cerrada_en is not None:
-        return "CERRADA"
-    if ahora >= fila[3]:
-        return "VENCIDA"
-    return "ABIERTA"
-
-
-def _serializar_ventana(fila, ahora):
-    estado = _estado_ventana(fila, ahora)
-    if fila is None:
-        return {
-            "estado": estado,
-            "hora_actual": _fecha_hora(ahora),
-            "abierta_en": None,
-            "cierra_en": None,
-            "cerrada_en": None,
-            "segundos_restantes": 0,
-            "abierta_por": None,
-        }
-
-    segundos = 0
-    if estado == "ABIERTA":
-        segundos = max(0, int((fila[3] - ahora).total_seconds()))
-    return {
-        "estado": estado,
-        "hora_actual": _fecha_hora(ahora),
-        "abierta_en": _fecha_hora(fila[2]),
-        "cierra_en": _fecha_hora(fila[3]),
-        "cerrada_en": _fecha_hora(fila[4]),
-        "segundos_restantes": segundos,
-        "abierta_por": fila[5],
-    }
-
-
-def _leer_ventana(cursor, fecha):
-    cursor.execute(
-        """
-        SELECT av.id, av.fecha, av.abierta_en, av.cierra_en, av.cerrada_en,
-               u.nombre
-        FROM asistencia_ventanas av
-        JOIN usuarios u ON u.id = av.abierta_por
-        WHERE av.fecha = %s
-        """,
-        (fecha,),
-    )
-    return cursor.fetchone()
-
-
 def _error_interno(mensaje_log):
     current_app.logger.exception(mensaje_log)
     return jsonify({"mensaje": "Error interno del servidor"}), 500
-
-
-def _mensaje_trabajador(estado, ya_marco):
-    if estado == "SIN_ABRIR":
-        return "Aún no se abre la asistencia"
-    if estado == "CERRADA":
-        return "La asistencia ya se cerró"
-    if estado == "VENCIDA":
-        return "La asistencia ya venció"
-    return "Ya marcaste tu entrada" if ya_marco else "Asistencia abierta"
 
 
 def _hora_marcacion(fila):
@@ -121,40 +60,22 @@ def _hora_marcacion(fila):
 
 
 def _estado_trabajador(cursor, usuario_id, ahora, bloquear_ventana=False):
-    consulta_ventana = """
-        SELECT av.id, av.fecha, av.abierta_en, av.cierra_en, av.cerrada_en,
-               u.nombre
-        FROM asistencia_ventanas av
-        JOIN usuarios u ON u.id = av.abierta_por
-        WHERE av.fecha = %s
-    """
-    if bloquear_ventana:
-        consulta_ventana += " FOR UPDATE"
-    cursor.execute(consulta_ventana, (ahora.date(),))
-    ventana = cursor.fetchone()
+    estado, ventana = horario_asistencia(cursor, ahora)
     cursor.execute(
-        """
-        SELECT fecha, registrado_en, hora
-        FROM asistencias
-        WHERE usuario_id = %s AND fecha = %s AND tipo = 'ENTRADA'
-        ORDER BY id DESC
-        LIMIT 1
-        """ + (" FOR UPDATE" if bloquear_ventana else ""),
-        (usuario_id, ahora.date()),
-    )
-    marcacion = cursor.fetchone()
-    estado = _estado_ventana(ventana, ahora)
-    segundos = 0
-    if estado == "ABIERTA":
-        segundos = max(0, int((ventana[3] - ahora).total_seconds()))
-    ya_marco = marcacion is not None
-    return {
-        "estado_ventana": estado,
-        "segundos_restantes": segundos,
-        "ya_marco": ya_marco,
-        "hora_marcacion": _hora_marcacion(marcacion),
-        "mensaje": _mensaje_trabajador(estado, ya_marco),
-    }, ventana
+        """SELECT fecha, registrado_en, hora FROM asistencias
+           WHERE usuario_id=%s AND fecha=%s AND tipo='ENTRADA'
+           ORDER BY id DESC LIMIT 1""", (usuario_id, ahora.date()))
+    marca = cursor.fetchone()
+    estado["estado_ventana"] = estado["estado"]
+    estado["ya_marco"] = marca is not None
+    estado["hora_marcacion"] = _hora_marcacion(marca)
+    if marca is not None:
+        estado["mensaje"] = "Ya marcaste tu entrada"
+        estado["categoria"] = categoria_marcacion(
+            datetime.fromisoformat(estado["hora_marcacion"]),
+            datetime.fromisoformat(estado["temprano_hasta"]),
+            datetime.fromisoformat(estado["cierre"]))
+    return estado, ventana
 
 
 @asistencia_bp.get("/api/asistencia/mi-estado")
@@ -169,8 +90,9 @@ def mi_estado():
             estado, _ = _estado_trabajador(
                 cursor, request.usuario_actual["usuario_id"], ahora
             )
+        conexion.commit()
         return jsonify(estado)
-    except (ConnectionError, psycopg2.Error):
+    except (ConnectionError, psycopg2.Error, RuntimeError):
         return _error_interno("No se pudo consultar el estado de asistencia")
     finally:
         if conexion is not None:
@@ -207,27 +129,13 @@ def marcar_entrada():
                 _auditar_marcacion(cursor, usuario_id, ventana_id, None, "REPETIR", ahora)
                 conexion.commit()
                 return jsonify(estado)
-            if ventana is None:
-                resultado_log = "SIN_VENTANA"
-                motivo_log = "FUERA_DE_VENTANA"
-                codigo_http_log = 409
-                _auditar_marcacion(cursor, usuario_id, None, None, "FUERA_DE_VENTANA", ahora)
-                conexion.commit()
-                return jsonify({"mensaje": "La asistencia todavía no se abre"}), 409
-            if estado["estado_ventana"] == "CERRADA":
-                resultado_log = "VENTANA_CERRADA"
+            if estado["estado_ventana"] != "ABIERTA":
+                resultado_log = "FUERA_DE_VENTANA"
                 motivo_log = "FUERA_DE_VENTANA"
                 codigo_http_log = 409
                 _auditar_marcacion(cursor, usuario_id, ventana_id, None, "FUERA_DE_VENTANA", ahora)
                 conexion.commit()
-                return jsonify({"mensaje": "La asistencia ya se cerró"}), 409
-            if estado["estado_ventana"] == "VENCIDA":
-                resultado_log = "VENTANA_VENCIDA"
-                motivo_log = "FUERA_DE_VENTANA"
-                codigo_http_log = 409
-                _auditar_marcacion(cursor, usuario_id, ventana_id, None, "FUERA_DE_VENTANA", ahora)
-                conexion.commit()
-                return jsonify({"mensaje": "La asistencia ya venció"}), 409
+                return jsonify({"mensaje": estado["mensaje"], "estado_ventana": estado["estado_ventana"]}), 409
             if _intentos_fallidos_marcacion(usuario_id, ahora) >= 5:
                 resultado_log = "BLOQUEADO"
                 motivo_log = "BLOQUEADO"
@@ -352,9 +260,7 @@ def marcar_entrada():
             resultado_log = "ACEPTADA_FACIAL"
             motivo_log = "COINCIDE"
             codigo_http_log = 201
-            estado["segundos_restantes"] = max(
-                0, int((ventana[3] - ahora).total_seconds())
-            )
+
         return jsonify(estado), 201
     except psycopg2.errors.UniqueViolation:
         if conexion is not None:
@@ -364,6 +270,7 @@ def marcar_entrada():
             conexion = get_connection()
             with conexion.cursor() as cursor:
                 estado, _ = _estado_trabajador(cursor, usuario_id, ahora)
+            conexion.commit()
             resultado_log = "REPETIR"
             return jsonify(estado)
         except (ConnectionError, psycopg2.Error):
@@ -371,7 +278,7 @@ def marcar_entrada():
         finally:
             if conexion is not None:
                 conexion.close()
-    except (ConnectionError, psycopg2.Error):
+    except (ConnectionError, psycopg2.Error, RuntimeError):
         if conexion is not None:
             conexion.rollback()
         resultado_log = "ERROR"
@@ -406,11 +313,13 @@ def marcar_entrada():
 def marcar_entrada_manual():
     """Permite al gerente registrar una entrada manual con motivo obligatorio."""
     datos = request.get_json(silent=True) or {}
+    if not isinstance(datos, dict):
+        return jsonify({"mensaje": "Indica el trabajador y el motivo de la marca manual"}), 400
     try:
         trabajador_id = int(datos.get("usuario_id"))
     except (TypeError, ValueError):
         return jsonify({"mensaje": "usuario_id debe ser un entero"}), 400
-    motivo = str(datos.get("motivo", "")).strip()
+    motivo = str(datos.get("motivo") or "").strip()
     if not motivo:
         return jsonify({"mensaje": "El motivo de la marcación manual es obligatorio"}), 400
     ahora = ahora_lima()
@@ -429,9 +338,9 @@ def marcar_entrada_manual():
             estado, ventana = _estado_trabajador(
                 cursor, trabajador_id, ahora, bloquear_ventana=True
             )
-            if ventana is None or estado["estado_ventana"] != "ABIERTA":
-                conexion.rollback()
-                return jsonify({"mensaje": "La asistencia no está abierta"}), 409
+            if estado["estado_ventana"] != "VENCIDA":
+                conexion.commit()
+                return jsonify({"mensaje": "La marca manual solo se permite después del cierre en un día de atención"}), 409
             if estado["ya_marco"]:
                 conexion.rollback()
                 return jsonify({"mensaje": "El trabajador ya marcó su entrada"}), 409
@@ -439,8 +348,8 @@ def marcar_entrada_manual():
                 """
                 INSERT INTO asistencias
                     (usuario_id, tipo, fecha, hora, metodo, ventana_id,
-                     registrado_en, motivo_manual)
-                VALUES (%s, 'ENTRADA', %s, %s, 'MANUAL', %s, %s, %s)
+                     registrado_en, motivo_manual, marcado_por)
+                VALUES (%s, 'ENTRADA', %s, %s, 'MANUAL', %s, %s, %s, %s)
                 RETURNING registrado_en
                 """,
                 (
@@ -450,6 +359,7 @@ def marcar_entrada_manual():
                     ventana[0],
                     ahora,
                     motivo,
+                    request.usuario_actual["usuario_id"],
                 ),
             )
             registrado_en = cursor.fetchone()[0]
@@ -459,6 +369,8 @@ def marcar_entrada_manual():
                 "mensaje": "Entrada manual registrada",
                 "usuario_id": trabajador_id,
                 "metodo": "MANUAL",
+                "categoria": "Tarde",
+                "marcado_por": request.usuario_actual["usuario_id"],
                 "hora_marcacion": _fecha_hora(registrado_en),
                 "motivo": motivo,
             }
@@ -467,7 +379,7 @@ def marcar_entrada_manual():
         if conexion is not None:
             conexion.rollback()
         return jsonify({"mensaje": "El trabajador ya marcó su entrada"}), 409
-    except (ConnectionError, psycopg2.Error):
+    except (ConnectionError, psycopg2.Error, RuntimeError):
         if conexion is not None:
             conexion.rollback()
         return _error_interno("No se pudo registrar la entrada manual")
@@ -485,9 +397,10 @@ def ventana_hoy():
     try:
         conexion = get_connection()
         with conexion.cursor() as cursor:
-            fila = _leer_ventana(cursor, ahora.date())
-        return jsonify(_serializar_ventana(fila, ahora))
-    except (ConnectionError, psycopg2.Error):
+            estado, _ = horario_asistencia(cursor, ahora)
+        conexion.commit()
+        return jsonify(estado)
+    except (ConnectionError, psycopg2.Error, RuntimeError):
         return _error_interno("No se pudo consultar la ventana de asistencia")
     finally:
         if conexion is not None:
@@ -495,131 +408,12 @@ def ventana_hoy():
 
 
 @asistencia_bp.post("/api/asistencia/ventana/abrir")
-@requiere_token
-@requiere_rol(*ROLES_ASISTENCIA)
-def abrir_ventana():
-    ahora = ahora_lima()
-    conexion = None
-    try:
-        conexion = get_connection()
-        with conexion.cursor() as cursor:
-            existente = _leer_ventana(cursor, ahora.date())
-            if existente is not None:
-                hora = existente[2].astimezone(ahora.tzinfo).strftime("%H:%M")
-                conexion.rollback()
-                return jsonify({"mensaje": f"Hoy la asistencia ya se abrió a las {hora}"}), 409
-            cursor.execute(
-                """
-                INSERT INTO asistencia_ventanas
-                    (fecha, abierta_en, cierra_en, abierta_por)
-                VALUES (%s, %s, %s, %s)
-                RETURNING id
-                """,
-                (
-                    ahora.date(),
-                    ahora,
-                    ahora + timedelta(minutes=30),
-                    request.usuario_actual["usuario_id"],
-                ),
-            )
-            cursor.fetchone()
-            conexion.commit()
-            fila = _leer_ventana(cursor, ahora.date())
-        return jsonify(_serializar_ventana(fila, ahora)), 201
-    except psycopg2.errors.UniqueViolation:
-        if conexion is not None:
-            conexion.rollback()
-        return jsonify({"mensaje": "Hoy la asistencia ya se abrió en otra sesión."}), 409
-    except (ConnectionError, psycopg2.Error):
-        if conexion is not None:
-            conexion.rollback()
-        return _error_interno("No se pudo abrir la ventana de asistencia")
-    finally:
-        if conexion is not None:
-            conexion.close()
-
-
 @asistencia_bp.post("/api/asistencia/ventana/cerrar")
-@requiere_token
-@requiere_rol(*ROLES_ASISTENCIA)
-def cerrar_ventana():
-    ahora = ahora_lima()
-    conexion = None
-    try:
-        conexion = get_connection()
-        with conexion.cursor() as cursor:
-            fila = _leer_ventana(cursor, ahora.date())
-            if fila is None or fila[4] is not None:
-                conexion.rollback()
-                return jsonify({"mensaje": "No hay una ventana de asistencia abierta hoy."}), 409
-            if ahora >= fila[3]:
-                conexion.rollback()
-                return jsonify({"mensaje": "La ventana de asistencia ya venció."}), 409
-            cursor.execute(
-                """
-                UPDATE asistencia_ventanas
-                SET cerrada_en = %s, cerrada_por = %s
-                WHERE id = %s
-                """,
-                (ahora, request.usuario_actual["usuario_id"], fila[0]),
-            )
-            conexion.commit()
-            fila = _leer_ventana(cursor, ahora.date())
-        return jsonify(_serializar_ventana(fila, ahora))
-    except (ConnectionError, psycopg2.Error):
-        if conexion is not None:
-            conexion.rollback()
-        return _error_interno("No se pudo cerrar la ventana de asistencia")
-    finally:
-        if conexion is not None:
-            conexion.close()
-
-
 @asistencia_bp.post("/api/asistencia/ventana/reabrir")
 @requiere_token
 @requiere_rol(*ROLES_ASISTENCIA)
-def reabrir_ventana():
-    ahora = ahora_lima()
-    conexion = None
-    try:
-        conexion = get_connection()
-        with conexion.cursor() as cursor:
-            cursor.execute(
-                """
-                SELECT av.id, av.fecha, av.abierta_en, av.cierra_en, av.cerrada_en,
-                       u.nombre
-                FROM asistencia_ventanas av
-                JOIN usuarios u ON u.id = av.abierta_por
-                WHERE av.fecha = %s
-                FOR UPDATE
-                """,
-                (ahora.date(),),
-            )
-            fila = cursor.fetchone()
-            if fila is None or fila[4] is None:
-                conexion.rollback()
-                return jsonify({"mensaje": "La ventana no está cerrada manualmente."}), 409
-            if ahora >= fila[3]:
-                conexion.rollback()
-                return jsonify({"mensaje": "La ventana ya venció, no se puede reabrir"}), 409
-            cursor.execute(
-                """
-                UPDATE asistencia_ventanas
-                SET cerrada_en = NULL, cerrada_por = NULL
-                WHERE id = %s
-                """,
-                (fila[0],),
-            )
-            conexion.commit()
-            fila = _leer_ventana(cursor, ahora.date())
-        return jsonify(_serializar_ventana(fila, ahora))
-    except (ConnectionError, psycopg2.Error):
-        if conexion is not None:
-            conexion.rollback()
-        return _error_interno("No se pudo reabrir la ventana de asistencia")
-    finally:
-        if conexion is not None:
-            conexion.close()
+def ventana_automatica():
+    return jsonify({"mensaje": "La asistencia ahora es automática. No se puede abrir, cerrar ni reabrir manualmente"}), 409
 
 
 def _rostro_activo(cursor, usuario_id):
@@ -1018,6 +812,79 @@ def foto_rostro():
         return respuesta
     except (ConnectionError, psycopg2.Error):
         return _error_interno("No se pudo consultar la foto facial")
+    finally:
+        if conexion is not None:
+            conexion.close()
+
+
+@asistencia_bp.route("/api/asistencia/dias-sin-atencion", methods=["GET", "POST"])
+@requiere_token
+@requiere_rol(*ROLES_MANUAL)
+def dias_sin_atencion():
+    ahora = ahora_lima()
+    datos = request.get_json(silent=True) or {}
+    if not isinstance(datos, dict):
+        return jsonify({"mensaje": "Indica la fecha y el motivo del día sin atención"}), 400
+    conexion = None
+    try:
+        conexion = get_connection()
+        with conexion.cursor() as cursor:
+            if request.method == "GET":
+                cursor.execute("""SELECT fecha,motivo,creado_por,creado_en,activo,quitado_por,quitado_en
+                                  FROM asistencia_dias_sin_atencion ORDER BY fecha DESC""")
+                salida = [dict(zip(("fecha","motivo","creado_por","creado_en","activo","quitado_por","quitado_en"),
+                           [v.isoformat() if hasattr(v, "isoformat") else v for v in fila])) for fila in cursor.fetchall()]
+                return jsonify({"dias": salida})
+            try:
+                fecha = date.fromisoformat(datos.get("fecha", ""))
+            except (ValueError, TypeError):
+                return jsonify({"mensaje": "Indica una fecha válida con formato AAAA-MM-DD"}), 400
+            motivo = str(datos.get("motivo") or "").strip()
+            if not motivo:
+                return jsonify({"mensaje": "Escribe el motivo del día sin atención"}), 400
+            bloquear_dia(cursor, fecha)
+            cursor.execute("SELECT 1 FROM asistencias WHERE fecha=%s LIMIT 1", (fecha,))
+            if cursor.fetchone():
+                return jsonify({"mensaje": "No se puede declarar sin atención un día que ya tiene marcas"}), 409
+            cursor.execute("SELECT 1 FROM asistencia_dias_sin_atencion WHERE fecha=%s", (fecha,))
+            if cursor.fetchone():
+                return jsonify({"mensaje": "Ese día ya fue declarado sin atención; consulta su historial"}), 409
+            cursor.execute("""INSERT INTO asistencia_dias_sin_atencion
+                              (fecha,motivo,creado_por,creado_en) VALUES (%s,%s,%s,%s)""",
+                           (fecha,motivo,request.usuario_actual["usuario_id"],ahora))
+        conexion.commit()
+        return jsonify({"mensaje": "Día sin atención guardado", "fecha": fecha.isoformat()}), 201
+    except (ConnectionError, psycopg2.Error):
+        return _error_interno("No se pudo guardar el día sin atención")
+    finally:
+        if conexion is not None:
+            conexion.close()
+
+
+@asistencia_bp.delete("/api/asistencia/dias-sin-atencion/<fecha_texto>")
+@requiere_token
+@requiere_rol(*ROLES_MANUAL)
+def quitar_dia_sin_atencion(fecha_texto):
+    ahora = ahora_lima()
+    try:
+        fecha = date.fromisoformat(fecha_texto)
+    except ValueError:
+        return jsonify({"mensaje": "Indica una fecha válida con formato AAAA-MM-DD"}), 400
+    conexion = None
+    try:
+        conexion = get_connection()
+        with conexion.cursor() as cursor:
+            bloquear_dia(cursor, fecha)
+            cursor.execute("""UPDATE asistencia_dias_sin_atencion
+                              SET activo=FALSE,quitado_por=%s,quitado_en=%s
+                              WHERE fecha=%s AND activo RETURNING fecha""",
+                           (request.usuario_actual["usuario_id"],ahora,fecha))
+            if cursor.fetchone() is None:
+                return jsonify({"mensaje": "No hay un día sin atención activo con esa fecha"}), 404
+        conexion.commit()
+        return jsonify({"mensaje": "Se quitó el día sin atención; se conservó su historial"})
+    except (ConnectionError, psycopg2.Error):
+        return _error_interno("No se pudo quitar el día sin atención")
     finally:
         if conexion is not None:
             conexion.close()

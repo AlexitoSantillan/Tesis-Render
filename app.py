@@ -5,6 +5,7 @@ import psycopg2
 from database import get_connection
 from routes.auth_routes import auth_bp
 from routes.asistencia_routes import asistencia_bp
+from routes.asistencia_dashboard_routes import asistencia_dashboard_bp
 from routes.asistente_routes import asistente_bp
 from routes.clientes_routes import clientes_bp
 from routes.cobranzas_routes import cobranzas_bp
@@ -33,6 +34,7 @@ app = Flask(__name__)
 CORS(app)
 app.register_blueprint(auth_bp)
 app.register_blueprint(asistencia_bp)
+app.register_blueprint(asistencia_dashboard_bp)
 app.register_blueprint(asistente_bp)
 app.register_blueprint(clientes_bp)
 app.register_blueprint(cobranzas_bp)

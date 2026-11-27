@@ -1,44 +1,83 @@
 {% extends "base.html" %}
-
 {% block titulo %}Asistencia | Albeyro{% endblock %}
-
+{% macro estado(nombre) %}
+<p id="asist-{{ nombre }}-carga" class="asist-carga" role="status">Cargando información…</p>
+<div id="asist-{{ nombre }}-error" class="asist-error" role="alert" hidden><span></span><button type="button" class="btn btn-outline-danger" data-asist-reintentar="{{ nombre }}">Reintentar</button></div>
+{% endmacro %}
 {% block contenido %}
-<div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
-    <div>
-        <p class="seccion-sobretitulo mb-1">Control de personal</p>
-        <h1 class="h3 mb-0">Asistencia</h1>
-        <p class="text-muted mb-0 mt-1">Abre la ventana de entrada durante 30 minutos cada mañana.</p>
-    </div>
+<div id="asist-pantalla" class="asist-contenedor" data-gestion="{{ 'true' if dashboard_rol in ['GERENTE', 'ADMIN'] else 'false' }}">
+  <header class="asist-cabecera">
+    <div><p class="seccion-sobretitulo mb-1">Control de personal</p><h1>Asistencia</h1><p>Consulta las llegadas y acompaña el trabajo del equipo.</p></div>
+    <button id="asist-actualizar" type="button" class="btn btn-outline-secondary">Actualizar</button>
+  </header>
+  <section class="asist-panel asist-horario" aria-labelledby="asist-titulo-horario">
+    <h2 id="asist-titulo-horario">Horario automático</h2>
+    <p id="asist-horario" class="asist-horario-texto">Consultando el horario del servidor…</p>
+    <p id="asist-reloj">Fecha y hora de Lima: esperando al servidor…</p>
+    <p id="asist-estado" class="asist-estado" role="status">Consultando el estado de hoy…</p>
+    <p class="asist-ayuda">La hora mostrada es la última informada por el servidor. Se consulta cada 60 segundos mientras esta pantalla está visible.</p>
+    {{ estado('hoy') }}
+  </section>
+  <section class="asist-tarjetas" aria-label="Resumen de asistencia de hoy">
+    <article class="asist-indicador"><h2>Presentes / esperados</h2><strong id="asist-presentes">—</strong></article>
+    <article class="asist-indicador"><h2>Tempranos</h2><strong id="asist-tempranos">—</strong></article>
+    <article class="asist-indicador"><h2>Puntuales</h2><strong id="asist-puntuales">—</strong></article>
+    <article class="asist-indicador"><h2>Tardes</h2><strong id="asist-tardes">—</strong></article>
+    <article class="asist-indicador"><h2>Sin marcar</h2><strong id="asist-sin-marcar">—</strong><small id="asist-sin-marcar-ayuda">Se cuentan después del cierre.</small></article>
+  </section>
+  <section class="asist-panel" aria-labelledby="asist-titulo-llegadas">
+    <div class="asist-panel-cabecera"><div><h2 id="asist-titulo-llegadas">Llegadas de hoy</h2><p>La categoría se muestra con texto y color. Antes del cierre, una persona sin marca está pendiente.</p></div></div>
+    <div class="asist-tabla-scroll" tabindex="0" role="region" aria-label="Tabla de llegadas de hoy"><table class="table align-middle asist-tabla"><thead><tr><th scope="col">Trabajador</th><th scope="col">Hora de Lima</th><th scope="col">Categoría</th><th scope="col">Método</th></tr></thead><tbody id="asist-llegadas"><tr><td colspan="4">Cargando las llegadas…</td></tr></tbody></table></div>
+  </section>
+  {% if dashboard_rol in ['GERENTE', 'ADMIN'] %}
+  <section class="asist-panel" aria-labelledby="asist-titulo-puntualidad">
+    <div class="asist-panel-cabecera"><div><h2 id="asist-titulo-puntualidad">Puntualidad</h2><p>Solo se cuentan días esperados que ya terminaron. Un margen mayor significa que llegó con más anticipación.</p></div></div>
+    <form id="asist-periodo" class="asist-filtros">
+      <div><label for="asist-desde" class="form-label">Desde</label><input id="asist-desde" class="form-control" type="date" required></div>
+      <div><label for="asist-hasta" class="form-label">Hasta</label><input id="asist-hasta" class="form-control" type="date" required></div>
+      <button class="btn btn-primary" type="submit">Consultar periodo</button>
+      <div><label for="asist-orden" class="form-label">Ordenar por</label><select id="asist-orden" class="form-select"><option value="temprano">Mayor margen primero</option><option value="tarde">Menor margen primero</option><option value="nombre">Nombre del trabajador</option></select></div>
+    </form>
+    {{ estado('puntualidad') }}
+    <div class="asist-tabla-scroll" tabindex="0" role="region" aria-label="Tabla de puntualidad"><table class="table align-middle asist-tabla asist-tabla-ancha"><thead><tr><th scope="col">Trabajador</th><th scope="col">Margen promedio</th><th scope="col">Tempranos</th><th scope="col">Puntuales</th><th scope="col">Tardes</th><th scope="col">Intentos fuera del horario</th><th scope="col">Días sin marcar</th></tr></thead><tbody id="asist-puntualidad"><tr><td colspan="7">Elige un periodo para consultar.</td></tr></tbody></table></div>
+    <p class="asist-ayuda">Los porcentajes son sobre los días esperados del periodo. Un intento fuera del horario no demuestra una llegada tarde.</p>
+  </section>
+  <section class="asist-panel" aria-labelledby="asist-titulo-riesgo">
+    <h2 id="asist-titulo-riesgo">Riesgo de llegar tarde mañana</h2>
+    <p class="asist-advertencia">Es una estimación a partir del historial: revísala con criterio. No debe usarse para sancionar.</p>
+    {{ estado('riesgo') }}<div id="asist-riesgo" class="asist-riesgos"></div>
+  </section>
+  <section class="asist-panel" aria-labelledby="asist-titulo-actividad">
+    <div class="asist-panel-cabecera"><div><h2 id="asist-titulo-actividad">Actividad de vendedores</h2><p>Pedidos, visitas e ingresos al sistema. Pulsa un nombre para ver el detalle del día.</p></div></div>
+    <p id="asist-actividad-actualizacion" class="asist-ayuda">Se consulta cada 60 segundos hasta el fin de la jornada.</p>
+    {{ estado('actividad') }}
+    <div class="asist-tabla-scroll" tabindex="0" role="region" aria-label="Tabla de actividad de vendedores"><table class="table align-middle asist-tabla asist-tabla-ancha"><thead><tr><th scope="col">Vendedor</th><th scope="col">Estado</th><th scope="col">Última actividad</th><th scope="col">Pedidos / visitas</th><th scope="col">Asistencia</th></tr></thead><tbody id="asist-actividad"><tr><td colspan="5">Cargando la actividad…</td></tr></tbody></table></div>
+    <section id="asist-detalle-panel" class="asist-detalle-panel" aria-labelledby="asist-detalle-titulo" hidden>
+      <div class="asist-panel-cabecera"><h3 id="asist-detalle-titulo" tabindex="-1">Detalle del día</h3><button id="asist-detalle-cerrar" type="button" class="btn btn-outline-secondary">Cerrar detalle</button></div>
+      <form id="asist-detalle-form" class="asist-filtros"><div><label for="asist-detalle-fecha" class="form-label">Fecha del detalle</label><input id="asist-detalle-fecha" class="form-control" type="date" required></div><button type="submit" class="btn btn-outline-primary">Ver día</button></form>
+      {{ estado('detalle') }}
+      <p id="asist-detalle-totales" class="asist-totales"></p><ol id="asist-detalle-eventos" class="asist-linea"></ol><p id="asist-detalle-nota" class="asist-ayuda"></p>
+    </section>
+  </section>
+  <section class="asist-panel" aria-labelledby="asist-titulo-manual">
+    <h2 id="asist-titulo-manual">Marca manual</h2><p>Para quien no pudo marcar. La fecha y la hora las guarda el servidor; no se puede indicar una hora anterior.</p>
+    <p id="asist-manual-autor" class="asist-ayuda">La marca la hará el usuario conectado.</p><p id="asist-manual-disponibilidad" role="status">Consultando si ya se permite la marca manual…</p>
+    <form id="asist-manual-form"><fieldset id="asist-manual-campos" disabled>
+      <div class="asist-filtros"><div class="asist-campo-amplio"><label for="asist-manual-trabajador" class="form-label">Trabajador que todavía no marcó hoy</label><select id="asist-manual-trabajador" class="form-select" required><option value="">Elige un trabajador</option></select></div></div>
+      <label for="asist-manual-motivo" class="form-label">Motivo de la marca manual</label><textarea id="asist-manual-motivo" class="form-control" rows="3" required placeholder="Explica por qué no pudo marcar"></textarea>
+      <button id="asist-manual-guardar" class="btn btn-primary mt-3" type="submit">Guardar llegada con la hora del servidor</button>
+    </fieldset></form>
+    {{ estado('manual') }}<p id="asist-manual-mensaje" class="asist-exito" role="status" hidden></p>
+  </section>
+  <section class="asist-panel asist-panel-cabecera" aria-labelledby="asist-titulo-dias"><div><h2 id="asist-titulo-dias">Días sin atención</h2><p>Indica feriados o cierres para que no se cuenten como faltas.</p></div><button id="asist-dias-abrir" type="button" class="btn btn-outline-primary">Administrar días sin atención</button></section>
+  <dialog id="asist-dias-modal" class="asist-modal" aria-labelledby="asist-dias-titulo">
+    <div class="asist-panel-cabecera"><h2 id="asist-dias-titulo">Días sin atención</h2><button id="asist-dias-cerrar" type="button" class="btn btn-outline-secondary">Cerrar</button></div>
+    <p>No se puede declarar sin atención un día que ya tiene marcas. Los domingos ya están excluidos.</p>
+    <form id="asist-dias-form" class="asist-dias-form"><div><label for="asist-dias-fecha" class="form-label">Fecha</label><input id="asist-dias-fecha" class="form-control" type="date" required></div><div><label for="asist-dias-motivo" class="form-label">Motivo</label><input id="asist-dias-motivo" class="form-control" required placeholder="Ej. Feriado o cierre de oficina"></div><button id="asist-dias-guardar" type="submit" class="btn btn-primary">Agregar día sin atención</button></form>
+    {{ estado('dias') }}<p id="asist-dias-mensaje" class="asist-exito" role="status" hidden></p>
+    <div class="asist-tabla-scroll" tabindex="0" role="region" aria-label="Listado de días sin atención"><table class="table align-middle asist-tabla"><thead><tr><th scope="col">Fecha</th><th scope="col">Motivo</th><th scope="col">Estado</th><th scope="col">Opciones</th></tr></thead><tbody id="asist-dias-lista"></tbody></table></div>
+  </dialog>
+  {% endif %}
 </div>
-
-<div id="asistencia-error" class="alert alert-danger d-none" role="alert" aria-live="assertive"></div>
-<div id="asistencia-mensaje" class="alert alert-success d-none" role="status" aria-live="polite"></div>
-
-<section class="asistencia-estado-panel" aria-labelledby="asistencia-titulo-estado">
-    <div class="d-flex flex-wrap justify-content-between align-items-start gap-3">
-        <div>
-            <span class="tarjeta-resumen-etiqueta">Estado de la ventana</span>
-            <h2 id="asistencia-titulo-estado" class="h3 mb-2">
-                <span id="asistencia-estado" class="asistencia-estado sin-abrir">Sin abrir</span>
-            </h2>
-            <p id="asistencia-hora-actual" class="mb-1">Hora actual de Lima: —</p>
-            <p id="asistencia-contador" class="asistencia-contador mb-0" aria-live="polite"></p>
-        </div>
-        <div class="asistencia-detalle">
-            <p class="mb-1"><strong>Abierta por:</strong> <span id="asistencia-abierta-por">—</span></p>
-            <p class="mb-0"><strong>Hora de apertura:</strong> <span id="asistencia-abierta-en">—</span></p>
-        </div>
-    </div>
-    <div class="d-flex flex-wrap gap-2 mt-4">
-        <button id="btn-asistencia-abrir" class="btn btn-primary" type="button">Abrir asistencia</button>
-        <button id="btn-asistencia-cerrar" class="btn btn-outline-danger" type="button">Cerrar asistencia</button>
-        <button id="btn-asistencia-reabrir" class="btn btn-outline-warning" type="button">Reabrir</button>
-    </div>
-</section>
-
-<p class="text-muted small mt-3 mb-0">La hora y el estado los determina el servidor en America/Lima. Esta pantalla se actualiza cada 30 segundos.</p>
 {% endblock %}
-
-{% block scripts_extra %}
-<script src="{{ url_for('static', filename='js/asistencia.js') }}?v=20261109"></script>
-{% endblock %}
+{% block scripts_extra %}<script src="{{ url_for('static', filename='js/asistencia.js') }}?v=20261126c1"></script>{% endblock %}

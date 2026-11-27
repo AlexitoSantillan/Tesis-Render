@@ -45,3 +45,5 @@ tmp_*
 scripts/regenerar_hashes_prueba.py
 scripts/.demo_proveedores_test.ids.json
 *.tmp
+scripts/catalogo_real.json
+scripts/catalogo_real.json

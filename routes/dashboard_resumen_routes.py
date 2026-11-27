@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo
 from flask import Blueprint, current_app, jsonify, request
 
 from database import get_connection
+from services.asistencia_horario import consultar_horario, evaluar_marca
 from routes.reportes_panel_routes import (
     _dinero as dinero_panel,
     _fecha_venta_sql,
@@ -376,60 +377,17 @@ def _operacion_visitas(cursor, hoy):
 
 
 def _operacion_asistencia(cursor, hoy, ahora):
-    cursor.execute(
-        """
-        SELECT cierra_en, cerrada_en
-        FROM asistencia_ventanas
-        WHERE fecha = %s
-        ORDER BY id DESC
-        LIMIT 1
-        """,
-        (hoy,),
-    )
-    fila_ventana = cursor.fetchone()
-    cursor.execute(
-        """
-        SELECT COUNT(DISTINCT u.id),
-               COUNT(DISTINCT a.usuario_id)
-        FROM usuarios AS u
-        LEFT JOIN asistencias AS a
-          ON a.usuario_id = u.id
-         AND a.fecha = %s
-         AND a.tipo = 'ENTRADA'
-        WHERE u.activo = TRUE
-          AND u.rol IN ('VENDEDOR', 'REPARTIDOR')
-        """,
-        (hoy,),
-    )
-    total, presentes = cursor.fetchone()
-    total = int(total or 0)
-    presentes = int(presentes or 0)
-    if fila_ventana is None:
-        estado_ventana = "sin_abrir"
-        cierra_en = None
-        faltas = None
-    else:
-        cierra_lima = fila_ventana[0]
-        if cierra_lima.tzinfo is None:
-            cierra_lima = cierra_lima.replace(tzinfo=ZONA_LIMA)
-        else:
-            cierra_lima = cierra_lima.astimezone(ZONA_LIMA)
-        ahora_lima = ahora
-        if ahora_lima.tzinfo is None:
-            ahora_lima = ahora_lima.replace(tzinfo=ZONA_LIMA)
-        else:
-            ahora_lima = ahora_lima.astimezone(ZONA_LIMA)
-        cerrada = fila_ventana[1] is not None or ahora_lima >= cierra_lima
-        estado_ventana = "cerrada" if cerrada else "abierta"
-        cierra_en = cierra_lima.strftime("%H:%M")
-        faltas = max(0, total - presentes) if cerrada else None
-    return {
-        "ventana": estado_ventana,
-        "cierra_en": cierra_en,
-        "presentes": presentes,
-        "faltas": faltas,
-        "total_trabajadores": total,
-    }
+    horario=consultar_horario(cursor,hoy,ahora)
+    cursor.execute("SELECT id FROM usuarios WHERE activo AND rol IN ('VENDEDOR','REPARTIDOR')")
+    trabajadores={f[0] for f in cursor.fetchall()}
+    from routes.asistencia_dashboard_routes import _marcas, _evaluadas
+    marcas=_evaluadas(_marcas(cursor,hoy,hoy),{hoy:horario},ahora)
+    presentes=sum((usuario,hoy) in marcas for usuario in trabajadores)
+    estado={"SIN_ATENCION":"sin_atencion","SIN_ABRIR":"sin_abrir","ABIERTA":"abierta","VENCIDA":"cerrada"}[horario["estado"]]
+    return {"ventana":estado,"cierra_en":horario["cierre"].strftime("%H:%M"),
+            "presentes":presentes,"faltas":max(0,len(trabajadores)-presentes) if horario["terminado"] else (0 if not horario["esperado"] else None),
+            "total_trabajadores":len(trabajadores),"esperados":len(trabajadores) if horario["esperado"] else 0,
+            "motivo":horario["motivo"]}
 
 
 @dashboard_resumen_bp.get("/api/dashboard/resumen")
