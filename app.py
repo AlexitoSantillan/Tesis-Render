@@ -1,4 +1,5 @@
 import os
+import re
 
 from flask import Flask
 from flask_cors import CORS
@@ -31,7 +32,15 @@ from routes.vendedor_ventas_routes import vendedor_ventas_bp
 from services.monitor_scheduler import iniciar_scheduler
 
 app = Flask(__name__)
-CORS(app)
+CORS(
+    app,
+    origins=[
+        re.compile(r"\A" + re.escape(origen) + r"\Z")
+        for valor in os.getenv("CORS_ORIGINS", "").split(",")
+        if (origen := valor.strip())
+    ],
+    always_send=False,
+)
 app.register_blueprint(auth_bp)
 app.register_blueprint(asistencia_bp)
 app.register_blueprint(asistencia_dashboard_bp)
