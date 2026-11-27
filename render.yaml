@@ -2,19 +2,31 @@ services:
   - type: web
     name: albeyro-backend
     runtime: python
+    plan: free
+    region: oregon
     buildCommand: pip install -r requirements.txt
-    startCommand: gunicorn app:app --workers 1 --bind 0.0.0.0:$PORT
+    startCommand: gunicorn app:app --workers 1 --threads 4 --timeout 120 --bind 0.0.0.0:$PORT
     envVars:
       - key: DB_HOST
-        sync: false
+        fromDatabase:
+          name: albeyro-db
+          property: host
       - key: DB_PORT
-        sync: false
+        fromDatabase:
+          name: albeyro-db
+          property: port
       - key: DB_NAME
-        sync: false
+        fromDatabase:
+          name: albeyro-db
+          property: database
       - key: DB_USER
-        sync: false
+        fromDatabase:
+          name: albeyro-db
+          property: user
       - key: DB_PASSWORD
-        sync: false
+        fromDatabase:
+          name: albeyro-db
+          property: password
       - key: SECRET_KEY
         sync: false
       - key: LLM_PROVIDER
@@ -68,4 +80,6 @@ services:
 
 databases:
   - name: albeyro-db
+    plan: free
+    region: oregon
     postgresMajorVersion: "17"

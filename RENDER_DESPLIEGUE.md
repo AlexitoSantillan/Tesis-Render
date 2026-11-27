@@ -3,7 +3,7 @@
 ## 1. Crear PostgreSQL
 
 1. Crea un PostgreSQL 17 vacío y un servicio web Python en la misma región de Render. Con un Blueprint, `render.yaml` declara los dos recursos. Si prefieres preparar la base antes del primer despliegue web, crea primero PostgreSQL desde el panel y después configura el servicio web manualmente con los comandos del Blueprint.
-2. Reserva el host interno, el puerto, el nombre de la base, el usuario y la contraseña para las variables del servicio web. Para aplicar el esquema desde un equipo externo, habilita temporalmente el acceso para tu IP y usa el host externo en la sección de conexión de Render.
+2. El Blueprint usa el plan gratuito en Oregon para ambos recursos. **La base gratuita de Render caduca a los 30 días.** El Blueprint carga los datos de conexión interna en el servicio web. Para aplicar el esquema desde un equipo externo, habilita temporalmente el acceso para tu IP y usa el host externo en la sección de conexión de Render.
 3. Usa un cliente `psql` actualizado de PostgreSQL 17 o posterior. Abre la sesión desde la raíz del repositorio. En el siguiente ejemplo, sustituye los marcadores por los datos de Render. `psql` pedirá la contraseña sin mostrarla.
 
 ```text
@@ -21,19 +21,21 @@ En la base vacía, ejecuta estos archivos en orden. Cada invocación de `\i` usa
 \q
 ```
 
-El esquema base es un volcado de estructura de PostgreSQL 17.11 que llega a la migración **023**. Incluye `zonas`, `rutas`, `ruta_vendedores` y `asignaciones_clientes.ruta_id`. La 024 agrega los parámetros de asistencia y la 025 incorpora el horario automático, los días sin atención y el responsable de la marcación. Las migraciones 003–023 ya están representadas en la estructura. Reserva `008_rollback.sql` y `009_rollback.sql` para una reversión deliberada.
+El esquema base es un volcado de estructura de PostgreSQL 17.11 que llega a la migración **023**. Incluye `zonas`, `rutas`, `ruta_vendedores` y `asignaciones_clientes.ruta_id`. La 024 agrega los parámetros de asistencia y la 025 incorpora el horario automático, los días sin atención y el responsable de la marcación. Las migraciones 003–023 ya están representadas en la estructura.
+
+Después del esquema base, aplica únicamente las migraciones pendientes de `migrations/` con formato `NNN_nombre.sql`, en orden numérico ascendente. Excluye de la instalación los archivos `*_rollback.sql`, todo el contenido de `respaldo_r4c2b/` y los archivos `scripts/limpiar_test_*.sql`.
 
 El volcado de estructura deja vacías las tablas de usuarios, catálogos y el historial previo de `schema_migraciones`. Para una instalación nueva, aprovisiona un usuario administrador por el procedimiento autorizado de tu equipo y carga los datos iniciales que el negocio necesita. Para una instalación sin datos previos, usa como referencia las sentencias de datos de las migraciones 003 y 004 para `presentaciones` y la inserción de la fila `id = 1` de `parametros_monitoreo` en la migración 011. Ejecuta solo las sentencias de datos aprobadas. La migración 024 inicializa `parametros_asistencia`.
 
 ## 3. Configurar el servicio web
 
-Usa `pip install -r requirements.txt` para construir y `gunicorn app:app --workers 1 --bind 0.0.0.0:$PORT` para iniciar. Render asigna `PORT`. Mantén **un solo worker** en Render para que el proceso tenga una sola instancia del scheduler.
+Usa `pip install -r requirements.txt` para construir y `gunicorn app:app --workers 1 --threads 4 --timeout 120 --bind 0.0.0.0:$PORT` para iniciar. Render asigna `PORT`. Mantén **un solo worker** en Render para que el proceso tenga una sola instancia del scheduler.
 
 Configura estas variables en **Environment** del servicio.
 
 | Variables | Configuración |
 | --- | --- |
-| `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD` | Datos de conexión interna de PostgreSQL de Render. |
+| `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD` | El Blueprint las obtiene de `albeyro-db`. Si creas el servicio manualmente, usa los datos de conexión interna de PostgreSQL de Render. |
 | `PGSSLMODE`, `PYTHON_VERSION` | El Blueprint las fija en `require` y `3.13.13`. Repite esos ajustes si creas el servicio manualmente. |
 | `SECRET_KEY` | Clave privada de firma de la aplicación. |
 | `CORS_ORIGINS` | Orígenes permitidos separados por comas, con esquema y puerto si aplica. Usa solo el origen, sin ruta ni barra final. Omite la variable si todo se sirve desde el mismo origen. |
