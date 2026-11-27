@@ -1,8 +1,8 @@
-from flask import Flask, jsonify
-from flask_cors import CORS
-import psycopg2
+import os
 
-from database import get_connection
+from flask import Flask
+from flask_cors import CORS
+
 from routes.auth_routes import auth_bp
 from routes.asistencia_routes import asistencia_bp
 from routes.asistencia_dashboard_routes import asistencia_dashboard_bp
@@ -59,21 +59,5 @@ app.register_blueprint(visitas_bp)
 app.register_blueprint(vendedor_ventas_bp)
 monitor_scheduler = iniciar_scheduler()
 
-@app.route("/test-db")
-def test_db():
-    conn = None
-    try:
-        conn = get_connection()
-        with conn.cursor() as cur:
-            cur.execute("SELECT COUNT(*) FROM usuarios;")
-            total = cur.fetchone()[0]
-        return jsonify({"conexion": "exitosa", "usuarios_en_bd": total})
-    except (ConnectionError, psycopg2.Error):
-        app.logger.exception("Error de conexion en /test-db")
-        return jsonify({"conexion": "error"}), 500
-    finally:
-        if conn is not None:
-            conn.close()
-
 if __name__ == "__main__":
-    app.run(debug=True, host="0.0.0.0", port=5000)
+    app.run(debug=os.getenv("FLASK_DEBUG", "0") == "1", host="0.0.0.0", port=5000)
