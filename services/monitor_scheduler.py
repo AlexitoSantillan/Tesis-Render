@@ -62,7 +62,7 @@ def purgar_ubicaciones_programadas():
 
 def iniciar_scheduler():
     global _scheduler
-    if os.getenv("ENABLE_SCHEDULER") != "1":
+    if os.getenv("ENABLE_SCHEDULER", "0") != "1":
         return None
     if _scheduler is not None:
         return _scheduler
