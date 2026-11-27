@@ -4,6 +4,7 @@ from datetime import date, datetime, timedelta
 import os
 import time
 from pathlib import Path
+from tempfile import gettempdir
 from threading import Lock
 from uuid import uuid4
 
@@ -538,11 +539,11 @@ def _borrar_foto_rostro(ruta_relativa):
 
 
 def _guardar_debug_rechazo(contenido, pose):
-    """Guarda una captura rechazada solo si se activa explícitamente en .env."""
+    """Guarda una captura rechazada solo si se activa explícitamente."""
     if os.getenv("FACE_DEBUG_GUARDAR", "0") != "1" or not contenido:
         return
     try:
-        carpeta = Path(r"C:\Temp\debug_rostro")
+        carpeta = Path(gettempdir()) / "debug_rostro"
         carpeta.mkdir(parents=True, exist_ok=True)
         extension = rostro_service.detectar_formato_imagen(contenido) or "bin"
         destino = carpeta / f"{ahora_lima():%Y%m%d_%H%M%S}_{pose}_{uuid4().hex}.{extension}"
