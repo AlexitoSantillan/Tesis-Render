@@ -2,7 +2,6 @@
 
 from datetime import date
 from decimal import Decimal, InvalidOperation
-from pathlib import Path
 
 import psycopg2
 from flask import Blueprint, current_app, jsonify, request, send_file
@@ -14,6 +13,7 @@ from utils.entrega import fecha_lima_iso
 from utils.privacidad import enmascarar_dni
 from utils.sql_errors import estado_error_sql
 from utils.tiempo import ahora_lima
+from utils.uploads import resolver_upload
 
 
 cobranzas_bp = Blueprint("cobranzas", __name__)
@@ -554,15 +554,10 @@ def registrar_cobro(cuenta_id):
 def archivo_privado(path_text):
     if not path_text:
         return None
-    base = (Path(current_app.root_path) / "uploads" / "comprobantes").resolve()
-    candidate = (Path(current_app.root_path) / path_text).resolve()
     try:
-        if candidate.is_relative_to(base):
-            return candidate
-    except AttributeError:
-        if str(candidate).startswith(str(base) + str(Path("/"))):
-            return candidate
-    return None
+        return resolver_upload(path_text, "comprobantes")
+    except ValueError:
+        return None
 
 
 @cobranzas_bp.get("/api/cobranzas/pagos/<int:pago_id>/comprobante")

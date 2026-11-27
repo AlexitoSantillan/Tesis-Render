@@ -2,7 +2,6 @@
 
 import re
 from datetime import timedelta
-from pathlib import Path
 from threading import Lock
 from uuid import uuid4
 
@@ -15,6 +14,7 @@ from utils.auth_utils import hash_password, verificar_password
 from utils.decorators import requiere_rol, requiere_token
 from utils.entrega import fecha_lima_iso
 from utils.tiempo import ahora_lima
+from utils.uploads import resolver_upload
 
 
 cuenta_bp = Blueprint("cuenta", __name__)
@@ -46,27 +46,20 @@ def _detectar_imagen(contenido):
     return None, None
 
 
-def _carpeta_fotos(crear=True):
-    carpeta = (Path(current_app.root_path) / "uploads" / "perfiles").resolve()
-    if crear:
-        carpeta.mkdir(parents=True, exist_ok=True)
-    return carpeta
-
-
 def _guardar_foto(contenido, formato):
     extension = {"jpeg": ".jpg", "png": ".png", "webp": ".webp"}[formato]
-    destino = _carpeta_fotos() / f"{uuid4().hex}{extension}"
+    ruta_relativa = f"uploads/perfiles/{uuid4().hex}{extension}"
+    destino = resolver_upload(ruta_relativa, "perfiles")
+    destino.parent.mkdir(parents=True, exist_ok=True)
     destino.write_bytes(contenido)
-    return f"uploads/perfiles/{destino.name}", destino
+    return ruta_relativa, destino
 
 
 def _resolver_foto(ruta_relativa):
     if not ruta_relativa:
         return None
-    carpeta = _carpeta_fotos(crear=False)
-    candidato = (Path(current_app.root_path) / ruta_relativa).resolve()
     try:
-        candidato.relative_to(carpeta)
+        candidato = resolver_upload(ruta_relativa, "perfiles")
     except ValueError:
         return None
     if not candidato.is_file():

@@ -18,6 +18,8 @@ import cv2
 import numpy as np
 from cryptography.fernet import Fernet, InvalidToken
 
+from utils.uploads import resolver_upload
+
 
 MODELO_YUNET = "face_detection_yunet_2023mar.onnx"
 MODELO_SFACE = "face_recognition_sface_2021dec.onnx"
@@ -346,26 +348,16 @@ def guardar_foto_rostro(contenido, raiz=None):
     extension = detectar_formato_imagen(contenido)
     if not extension:
         raise ValueError("El archivo debe ser una imagen JPEG, PNG o WEBP real")
-    base = Path(raiz or Path(__file__).resolve().parents[1] / "uploads").resolve()
-    carpeta = (base / "rostros").resolve()
-    if carpeta != base and base not in carpeta.parents:
-        raise ValueError("La carpeta de rostros no es segura")
-    carpeta.mkdir(parents=True, exist_ok=True)
-    destino = (carpeta / f"{uuid4().hex}.{extension}").resolve()
-    if base not in destino.parents:
-        raise ValueError("La ruta de la foto no es segura")
+    ruta_relativa = f"uploads/rostros/{uuid4().hex}.{extension}"
+    destino = ruta_foto_rostro_segura(ruta_relativa, raiz)
+    destino.parent.mkdir(parents=True, exist_ok=True)
     destino.write_bytes(contenido)
-    return f"uploads/rostros/{destino.name}"
+    return ruta_relativa
 
 
 def ruta_foto_rostro_segura(ruta_relativa, raiz=None):
     """Resuelve una ruta guardada y bloquea traversal fuera de uploads."""
-    base = Path(raiz or Path(__file__).resolve().parents[1] / "uploads").resolve()
-    candidata = (base.parent / ruta_relativa).resolve()
-    rostros = (base / "rostros").resolve()
-    if candidata == rostros or rostros not in candidata.parents:
-        raise ValueError("La ruta de la foto no es segura")
-    return candidata
+    return resolver_upload(ruta_relativa, "rostros", raiz)
 
 
 def reiniciar_modelos():

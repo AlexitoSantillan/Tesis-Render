@@ -2,7 +2,6 @@
 
 from datetime import date, timezone
 from hashlib import sha256
-from pathlib import Path
 from uuid import uuid4
 import json
 
@@ -13,6 +12,7 @@ from database import get_connection
 from utils.entrega import fecha_lima_iso, usuario_puede_ver_entrega
 from utils.privacidad import enmascarar_dni
 from utils.decorators import requiere_rol, requiere_token
+from utils.uploads import resolver_upload
 
 
 entregas_bp = Blueprint("entregas", __name__)
@@ -31,13 +31,6 @@ def mensaje_pg(error):
 def error_bd(mensaje):
     current_app.logger.exception(mensaje)
     return jsonify({"mensaje": "Error interno del servidor"}), 500
-
-
-def ruta_upload(tipo):
-    """Obtiene una carpeta privada bajo uploads, fuera de static."""
-    carpeta = Path(current_app.root_path) / "uploads" / tipo
-    carpeta.mkdir(parents=True, exist_ok=True)
-    return carpeta
 
 
 def detectar_imagen(contenido):
@@ -65,10 +58,12 @@ def guardar_imagen(archivo, tipo, archivos_guardados, total_actual):
     if formato not in TIPOS_IMAGEN:
         raise ValueError("Los archivos deben ser imágenes JPEG, PNG o WEBP reales")
     nombre = f"{uuid4().hex}{TIPOS_IMAGEN[formato]}"
-    destino = ruta_upload(tipo) / nombre
+    ruta_relativa = f"uploads/{tipo}/{nombre}"
+    destino = resolver_upload(ruta_relativa, tipo)
+    destino.parent.mkdir(parents=True, exist_ok=True)
     destino.write_bytes(contenido)
     archivos_guardados.append(destino)
-    return f"uploads/{tipo}/{nombre}", total_actual
+    return ruta_relativa, total_actual
 
 
 def borrar_archivos(archivos):
@@ -537,11 +532,8 @@ def resolver_archivo_privado(ruta_relativa, carpeta_esperada):
     """Resuelve un archivo registrado en BD sin aceptar rutas del cliente."""
     if not ruta_relativa:
         return None
-    raiz = (Path(current_app.root_path) / "uploads").resolve()
-    carpeta = (raiz / carpeta_esperada).resolve()
-    candidato = (Path(current_app.root_path) / ruta_relativa).resolve()
     try:
-        candidato.relative_to(carpeta)
+        candidato = resolver_upload(ruta_relativa, carpeta_esperada)
     except ValueError:
         return None
     if not candidato.is_file():
@@ -815,8 +807,9 @@ def registrar_resultado(entrega_id):
             firma,total=guardar_imagen(request.files.get("firma"),"firmas",archivos,total)
             if firma:
                 datos["firma_url"]=firma
+                contenido_firma = resolver_upload(firma, "firmas").read_bytes()
                 # Huella provisional para satisfacer el CHECK; se reemplaza abajo.
-                datos["firma_hash"]=sha256(Path(current_app.root_path, firma).read_bytes()).hexdigest()
+                datos["firma_hash"]=sha256(contenido_firma).hexdigest()
             for indice,pago in enumerate(pagos):
                 archivo,total=guardar_imagen(request.files.get(f"comprobante_{indice}"),"comprobantes",archivos,total)
                 if archivo: pago["comprobante_url"]=archivo
@@ -847,7 +840,7 @@ def registrar_resultado(entrega_id):
                 if fecha is None:
                     raise ValueError("No se pudo obtener la fecha de una entrega realizada")
                 cadena=(f"|{entrega_id}|{pedido_id}|{cliente_id}|{es_cliente}|{nombre or ''}|{dni or ''}|{relacion or ''}|{float(total_entregado):.2f}|{float(saldo):.2f}|{fecha.astimezone(timezone.utc).isoformat()}")
-                huella=sha256(Path(current_app.root_path,firma).read_bytes()+cadena.encode()).hexdigest()
+                huella=sha256(contenido_firma + cadena.encode()).hexdigest()
                 cursor.execute("UPDATE entregas SET firma_hash=%s WHERE id=%s",(huella,entrega_id))
         conexion.commit()
         confirmado=True
